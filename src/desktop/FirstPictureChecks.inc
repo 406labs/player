@@ -227,8 +227,8 @@
                     else if ((there || time > 5) && std::abs(time - 21) > .6 && !wrong.contains(time)) wrong << time;
                     return there && player.position > 45.6;
                 })) return false;
-                // After the change and after each of the two drops. More would be a jump sent twice.
-                if (!wrong.isEmpty() || (way != "at once" && interruptions != 3)) {
+                // After the change and after the drop. More would be a jump sent twice, or one that drops what mpv has read.
+                if (!wrong.isEmpty() || (way != "at once" && interruptions != 2)) {
                     qCritical() << "FAIL no picture from another place shows with a jump after a change of tracks" << way << wrong << interruptions;
                     return false;
                 }

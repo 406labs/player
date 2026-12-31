@@ -576,7 +576,7 @@ bool Playback::selectTrack(bool audio, int id) {
 int Playback::switchTrack(const char *property, int id) {
     const auto value = id ? QByteArray::number(id) : QByteArray("no");
     // A seek can follow before mpv reports the change.
-    active->tracksSwitched = true;
+    active->tracks = Deck::Tracks::Switched;
     int result = MPV_ERROR_UNINITIALIZED;
     if (auto *reader = active->reader.get(); reader && seekWaits()) {
         // mpv would begin that seek while it reads the file again, and go on at a later keyframe. So it takes the change
@@ -831,7 +831,7 @@ void Playback::readTracks(const mpv_node &tracks) {
     audioTracks = found.audio;
     subtitleTracks = found.subtitles;
     if (!active->selection.isEmpty() && active->selection != found.selection) {
-        active->tracksSwitched = true;
+        active->tracks = Deck::Tracks::Switched;
         // mpv changed it by itself, maybe ahead of a seek that it hasn't begun, so send that one again.
         if (seekWaits()) sendSeek(seekTarget);
     }
@@ -1032,7 +1032,7 @@ void Playback::stepFrame(bool back) {
     // the audio filters from their last written levels.
     active->equalizer->commit();
     // The step is a seek of mpv's own, so send one before it.
-    if (active->tracksSwitched && sendSeek(exactPosition()) >= 0) { backstepAfterRestart = true; return; }
+    if (active->tracks == Deck::Tracks::Switched && sendSeek(exactPosition()) >= 0) { backstepAfterRestart = true; return; }
     // VideoToolbox can take hundreds of milliseconds to decode a long GOP
     // on every backstep. Keep mpv's exact previous-frame operation, but use
     // the software decoder for this paused inspection session.
@@ -1182,9 +1182,9 @@ int Playback::sendSeek(double target, const std::function<void()> &change) {
     const char *args[] = {"seek", time.constData(), "absolute+exact", nullptr};
     // After a track change mpv reads the file again, up to where it was. A seek during that drops the picture's next
     // keyframe, so playback goes on at a later one, or at the end. On a network drive a seek can also return to what
-    // mpv read before the change, without the new track. So a seek after a change starts afresh, until mpv has begun one.
+    // mpv read before the change, without the new track. So the first seek after a change starts afresh.
     const char *drop[] = {"drop-buffers", nullptr};
-    const bool afresh = active->tracksSwitched;
+    const bool afresh = active->tracks == Deck::Tracks::Switched;
     // mpv can wait for this thread to draw a picture before it answers, so don't wait for mpv.
     // It takes these requests in order, but a call that waits goes ahead of them.
     std::unique_lock<std::mutex> held;
@@ -1198,16 +1198,21 @@ int Playback::sendSeek(double target, const std::function<void()> &change) {
             if (betweenRequests) betweenRequests();
         }
         mpv_command_async(handle(), 0, drop);
+        active->tracks = Deck::Tracks::Dropped;
         if (betweenRequests) betweenRequests();
     }
     active->repeatPause();
     const auto reply = seekReply | uint64_t(++seekNumber) << seekShift;
     // On its way to the start it was given, or to an earlier seek, mpv holds a seek back until it has shown a picture, for
-    // up to 0.3 s. After dropped buffers, that picture can be from anywhere. mpv never waits when its time is set.
-    const int result = afresh || active->startGiven
+    // up to 0.3 s. After dropped buffers, that picture can be from anywhere, also when this seek replaces the one they were
+    // dropped for. mpv never waits when its time is set.
+    const int result = active->tracks == Deck::Tracks::Dropped || active->startGiven
         ? mpv_set_property_async(handle(), reply, "time-pos", MPV_FORMAT_DOUBLE, &sought)
         : mpv_command_async(handle(), reply, args);
-    if (result < 0) return result;
+    if (result < 0) {
+        if (afresh) active->tracks = Deck::Tracks::Switched;
+        return result;
+    }
     seekState = SeekState::Sent;
     seekTarget = target;
     sentTo = sought;
@@ -1221,7 +1226,7 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
     // A scrub is judged once, where it is released.
     if (!scrubbing) abLoop.judge(target);
     // A jump to where the last one is still going adds nothing, unless the tracks have changed since.
-    if (!seekTimeout.isActive() || seekTarget != target || active->tracksSwitched) {
+    if (!seekTimeout.isActive() || seekTarget != target || active->tracks == Deck::Tracks::Switched) {
         endBlend();
         uncueNext();
         noBlend = false;
@@ -1680,7 +1685,7 @@ int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &option
     // mpv can keep an output from file to file, the null one included.
     reopenOutput(deck);
     deck.selection.clear();
-    deck.tracksSwitched = false;
+    deck.tracks = Deck::Tracks::Settled;
     deck.startGiven = start > 0;
     // Hold the new file until its selected tracks and timing are restored. Without the start, mpv would show the
     // file's first picture before it hears where to go.
@@ -2353,7 +2358,8 @@ void Playback::drain() {
         }
         if (event->event_id == MPV_EVENT_SEEK && seekState == SeekState::Accepted) {
             seekState = SeekState::Started;
-            deck.wentOn = deck.tracksSwitched = false;
+            deck.wentOn = false;
+            if (deck.tracks == Deck::Tracks::Dropped) deck.tracks = Deck::Tracks::Settled;
             resumeIfWaiting();
         } else if (event->event_id == MPV_EVENT_SEEK && seekState != SeekState::Sent) {
             // Player didn't ask for this one. A time other than the length shows that mpv had another reason.

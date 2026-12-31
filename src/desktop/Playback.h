@@ -309,9 +309,10 @@ private:
         // No sound output opened, so mpv plays into its null output.
         bool outputLost = false;
         bool wantsNull = false;
-        // The tracks this player had selected last, and whether they have changed since the last seek it began.
+        // The tracks this player had selected last.
         QByteArray selection;
-        bool tracksSwitched = false;
+        // Whether they have changed since its latest seek, or it has dropped its buffers for one that it hasn't begun yet.
+        enum class Tracks { Settled, Switched, Dropped } tracks = Tracks::Settled;
         // mpv got the place to start from with the file, and hasn't settled there yet.
         bool startGiven = false;
     };
