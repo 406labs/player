@@ -457,6 +457,7 @@ private:
     bool clipEditing = false;
     bool completed = false;
     void seekTo(double seconds, bool forward, bool feedback = true);
+    void playFrom(double seconds);
     // How far mpv is with the latest seek. Each one has a number, so an answer to an earlier one is ignored.
     // While a seek is underway, a call that waits for mpv can hold up this thread until mpv gives up on
     // the picture it wants drawn.
@@ -491,6 +492,8 @@ private:
     bool unproven = false;
     // Whether playback goes on from wherever the jump ends up.
     bool playOn = false;
+    // Where somebody pressed play, until the next jump. Negative if nobody did.
+    double pressedAt = -1;
     // Where the file turned out to stop before its stated length, or negative.
     double cutAt = -1;
     // Nothing was found near its stated end.

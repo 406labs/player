@@ -91,6 +91,13 @@
                 qCritical() << "FAIL" << what << "finishes it" << name << "next" << opened << player.title << player.position << player.paused << saved(name).percent();
                 return false;
             };
+            // After a jump to 10 s.
+            const auto playsOn = [&](const QString &what, const QString &name) {
+                if (until(qPrintable(what + " plays on"), [&] { return !player.paused && !is("pause") && player.position > 10.2 && player.position < 12; }) &&
+                    opened.isEmpty() && player.title == name) return true;
+                qCritical() << "FAIL" << what << "plays on" << name << opened << player.title << player.position << player.paused << is("pause");
+                return false;
+            };
             player.setVideoPolicy("always");
             player.setAudioPolicy("always");
             prefs->setProperty("crossfade", 0);
@@ -181,6 +188,12 @@
                 if (!until("a file gets close to its end", [&] { return player.duration - player.position < 1; })) return false;
                 holdToPause();
                 if (!is("pause") || !finishes("an end during which the window is busy", name, next)) return false;
+                // A jump in that moment goes on playing from where it lands.
+                if (!play(name, name == video ? 31 : 17)) return false;
+                if (!until("a file gets close to its end before a jump", [&] { return player.duration - player.position < 1; })) return false;
+                holdToPause();
+                player.seek(10);
+                if (!playsOn("a jump back from an end that Player hasn't heard of yet", name)) return false;
 
                 // Somebody pauses in the last moment. mpv is at the end already, and the last sound is still on its way out.
                 for (const bool over : {false, true}) {
@@ -298,17 +311,71 @@
             }
 
             // It also stays open at an end it plays to, and play then returns to its start, however late Player hears of that end.
-            for (const auto &name : {video, song}) {
+            const auto returns = [&](const char *name, double start) {
+                return until(name, [&] { return loop.active() && !player.paused && player.position > start + .1 && player.position < start + 2; }) && opened.isEmpty();
+            };
+            for (const auto &name : {video, song}) for (const bool late : {false, true}) {
                 if (!play(name, name == video ? 31 : 17)) return false;
                 loop.cycle();
                 const double start = loop.start();
                 if (!until("a file with a waiting loop gets close to its end", [&] { return player.duration - player.position < 1; })) return false;
                 holdToPause();
                 if (!is("pause") || !until("Player hears of an end with a waiting loop", [&] { return player.paused; })) return false;
-                if (!waits("a file with a waiting loop", name, true) || !loop.pending()) return false;
+                // Whoever starts to observe it hears of the end again. Here that comes after Player has stopped there.
+                constexpr uint64_t lateReport = 200;
+                if (late) mpv_observe_property(player.handle(), lateReport, "eof-reached", MPV_FORMAT_FLAG);
+                const bool still = waits("a file with a waiting loop", name, true) && loop.pending();
+                mpv_unobserve_property(player.handle(), lateReport);
+                if (!still) return false;
                 player.togglePause();
-                if (!until("play returns to the start of a waiting loop", [&] { return loop.pending() && !player.paused && player.position > start + .1 && player.position < start + 2; }) ||
-                    !opened.isEmpty()) return false;
+                if (!returns("play returns to the start of a waiting loop", start) || !loop.pending()) return false;
+                // Nobody presses play at the next end, so it stops there again.
+                if (!until("a waiting loop gets to the end again", [&] { return player.paused; }) || !waits("a waiting loop that played again", name, false)) return false;
+                loop.reset();
+            }
+
+            // Play after a pause and a jump to the end: once, before the jump has landed, twice, and with another jump right
+            // after it. Without a loop the file finishes.
+            enum class Press { Once, Early, Twice, Jump };
+            enum class Kind { None, Waiting, Finished };
+            const std::vector<std::pair<QString, QString>> ends{{video, "2 Silent.mkv"}, {"2 Silent.mkv", "3 Short.mp4"}, {"4 Longer.mkv", "5 Last.mp4"}, {song, "7 Song.m4a"}};
+            for (const auto kind : {Kind::None, Kind::Waiting, Kind::Finished}) for (const auto &file : ends) for (const auto press : {Press::Once, Press::Early, Press::Twice, Press::Jump}) {
+                const QString name = file.first, next = file.second;
+                if (press != Press::Once && name != video && name != song) continue;
+                if (!play(name, 5)) return false;
+                if (kind != Kind::None) loop.cycle();
+                player.togglePause();
+                if (!standsStill("a file is paused before a press at its end")) return false;
+                if (kind == Kind::Finished) {
+                    player.seek(8);
+                    if (!until("a later place for the loop", [&] { return player.paused && std::abs(player.position - 8) < .3; })) return false;
+                    loop.cycle();
+                    loop.grab(true);
+                    loop.drag(10000);
+                    loop.finishAdjust();
+                    if (!loop.looping()) return false;
+                }
+                const double start = loop.start();
+                player.seek(player.duration);
+                if (press != Press::Early && !waits("a file before a press at its end", name, false)) return false;
+                player.togglePause();
+                if (press == Press::Twice) {
+                    player.togglePause();
+                    if (!waits("a file after two presses at its end", name, false)) return false;
+                    player.togglePause();
+                }
+                bool right = false;
+                if (press == Press::Jump) {
+                    // Told to play, mpv pauses at the end again. Player can't know that yet.
+                    QThread::msleep(100);
+                    player.seek(10);
+                    right = playsOn("a jump right after play at a paused end", name);
+                } else if (kind == Kind::None) right = finishes("a press of play at a paused end", name, next);
+                else right = returns("a press of play at a paused end returns to the loop's start", start) && loop.pending() == (kind == Kind::Waiting);
+                if (!right) {
+                    qCritical() << "FAIL a press at a paused end" << name << "loop" << int(kind) << "press" << int(press) << opened << player.title << player.position << player.paused;
+                    return false;
+                }
                 loop.reset();
             }
 

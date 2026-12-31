@@ -1142,6 +1142,7 @@ void Playback::togglePause() {
     // Pausing during a minute timer's fade completes the stop immediately.
     if (!current && sleepFade && !sleepFade->final) return stopForSleep();
     if (current) restoreDecoder();
+    pressedAt = current ? position : -1;
     // Nothing is left to play where a cut file stops, also after a jump that found nothing and went back there.
     const bool stopped = current && !unproven && cutAt >= 0 && position > cutAt - .05;
     if (atEnd() || completed || stopped) {
@@ -1157,13 +1158,14 @@ void Playback::togglePause() {
         outputSettling.start();
         for (const auto &deck : decks) reopenOutput(*deck);
     }
+    // mpv can be at the end already without having said so, as after a jump. It answers this before it plays on, so what's
+    // left of the last sound makes no difference.
+    if (current) askIfEnded(*active);
     const int result = setPaused(!current);
     if (result < 0) { fail(mpv_error_string(result)); return; }
     paused = !current;
     // Its answer is the time mpv stopped at, and saves it.
     if (paused) askForPosition();
-    // After a jump mpv can be at the end already, and says nothing about it when it has nothing to play.
-    else askIfEnded(*active);
     emit changed();
     emit indicatorRequested(paused ? "pause" : "play", paused ? tr("Paused") : tr("Playing"), -1);
 }
@@ -1221,6 +1223,7 @@ int Playback::sendSeek(double target, const std::function<void()> &change) {
 void Playback::seekTo(double seconds, bool forward, bool feedback) {
     if (!loaded || !std::isfinite(seconds) || duration <= 0) return;
     backstepAfterRestart = checkingEnd = false;
+    pressedAt = -1;
     clearCompletion();
     const double target = qBound(0., seconds, duration);
     // A scrub is judged once, where it is released.
@@ -1236,8 +1239,8 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
         silentFrom = target;
         seekTimeout.start();
         if (!unproven) playOn = !pausedNow();
-        // The jump before may have found nothing, and mpv pauses at the end.
-        else if (playOn) paused = setPaused(false) < 0;
+        // mpv pauses by itself at an end, also after a jump that found nothing, and Player may not have heard of that yet.
+        if (playOn) paused = setPaused(false) < 0;
         unproven = true;
         startedAt = qMin(startedAt, target);
         // A minute timer's fade starts over from where the seek lands, so it still fades before the pause.
@@ -1249,6 +1252,11 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
     pausing = false;
     emit changed();
     if (feedback) emit seekRequested(target, forward);
+}
+void Playback::playFrom(double seconds) {
+    seekTo(seconds, false, false);
+    if (setPaused(false) >= 0) paused = false;
+    emit changed();
 }
 double Playback::seekTime(double target) const {
     if (target <= 0) return 0;
@@ -1289,6 +1297,8 @@ void Playback::askForPosition() {
     mpv_get_property_async(handle(), positionReply | uint64_t(seekNumber) << seekShift, "time-pos", MPV_FORMAT_DOUBLE);
 }
 void Playback::askIfEnded(Deck &deck) {
+    // A loop that waits for its end needs to know how far it played. The answers come in order.
+    if (&deck == active && abLoop.pending()) askForPosition();
     mpv_get_property_async(deck.client.get(), endedReply | uint64_t(seekNumber) << seekShift, "eof-reached", MPV_FORMAT_FLAG);
 }
 void Playback::positionChanged(double seconds, bool answer) {
@@ -1483,7 +1493,7 @@ void Playback::resetMedia(const QString &opening) {
     aspectIndex = 0;
     subtitles = true;
     position = duration = audioDelay = subtitleDelay = 0;
-    sentTo = reached = cutAt = -1;
+    sentTo = reached = cutAt = pressedAt = -1;
     unproven = playOn = endMissing = false;
     file.clear();
     media = {};
@@ -1818,9 +1828,7 @@ bool Playback::startOverShortened() {
     if (mpv_get_property(handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) < 0 || !eof) return false;
     updateEstimate();
     if (startedAt <= duration + .5) return false;
-    seekTo(0, false, false);
-    if (setPaused(false) >= 0) paused = false;
-    emit changed();
+    playFrom(0);
     return true;
 }
 void Playback::finishPlayback() {
@@ -1840,10 +1848,7 @@ void Playback::finishPlayback() {
         // mpv returns to the loop start itself at the end of the file. Should it stop there
         // instead, the loop goes on rather than the file completing. An expired sleep timer
         // stops here instead, since each return would start its fade over.
-        seekTo(abLoop.start(), false, false);
-        if (setPaused(false) >= 0) paused = false;
-        emit changed();
-        return;
+        return playFrom(abLoop.start());
     }
     const bool jumped = unproven;
     const double target = position;
@@ -1913,6 +1918,8 @@ void Playback::endReached(bool early) {
         cutAt = back;
     }
     if (!early && abLoop.pending() && !sleepFade && !sleep.stopsAfterThisFile()) {
+        // Somebody pressed play at this end. The sound can go on for a moment after the last picture.
+        if (pressedAt >= 0 && position - pressedAt < .2) return playFrom(abLoop.start());
         // A start waiting for its end keeps the file open, paused at its end, where L can mark the end.
         // A sleep timer that stops here still does.
         paused = true;
