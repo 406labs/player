@@ -14,6 +14,7 @@
 #include <QTest>
 #include <QThread>
 #include <QTimer>
+#include <algorithm>
 #include <atomic>
 #include <memory>
 #include <optional>
@@ -255,6 +256,7 @@ int main(int argc, char **argv) {
         QPointer<QQuickItem> screen;
         std::unique_ptr<Startup> startup;
         std::unique_ptr<QQuickItem> root;
+        QList<qreal> ways;
         QElapsedTimer time;
         // Pictures that Qt has drawn while this thread stood still, right after the window has opened.
         std::optional<int> alone;
@@ -293,8 +295,11 @@ int main(int argc, char **argv) {
                 property alias text: field.text
                 Rectangle {
                     objectName: "history"
+                    property alias logo: brand
                     property bool arriving: false
+                    property real rise: 0
                     anchors.fill: parent; color: "green"
+                    Rectangle { id: brand; x: 16; y: 19; width: 23; height: 18 }
                     MouseArea { anchors.fill: parent; onPressed: root.clicks++ }
                     TextInput { id: field; focus: true; y: 100; width: 100; height: 20 }
                 }
@@ -304,11 +309,16 @@ int main(int argc, char **argv) {
         start.root->setParentItem(start.window.contentItem());
         start.root->setY(bar);
         start.root->setSize(QSizeF(start.window.width(), start.window.height() - bar));
+        auto *logo = start.screen->findChild<QQuickItem *>("startLogo");
+        QObject::connect(&start.window, &QQuickWindow::afterAnimating, logo, [&start, logo] {
+            const auto way = logo->property("way").toReal();
+            if (start.ways.isEmpty() || start.ways.last() != way) start.ways << way;
+        });
         return true;
     };
     // History is as it always is, and the start screen has let go of everything.
     const auto arrived = [&](Start &start) {
-        if (start.screen || start.history()->property("arriving").toBool()) return false;
+        if (start.screen || start.history()->property("arriving").toBool() || start.history()->property("rise") != 0) return false;
         const int before = start.root->property("clicks").toInt();
         click(start.window);
         return QTest::qWaitFor([&] { return start.root->property("clicks") == before + 1; }, 1000);
@@ -346,12 +356,13 @@ int main(int argc, char **argv) {
         }
         // The cards still wait for a folder, so the logo stays where it is, however long that takes.
         QTest::qWait(700);
-        CHECK(start.screen && start.history()->property("arriving").toBool());
+        CHECK(start.screen && start.ways == QList<qreal>{0} && start.history()->property("arriving").toBool());
         CHECK(start.screen->property("patience") == 30000);
         start.model.insert("reading", 0);
         WAIT(!start.screen);
+        CHECK(start.ways.size() > 5 && std::is_sorted(start.ways.cbegin(), start.ways.cend()) && start.ways.last() > .9);
         CHECK(arrived(start));
-        qInfo("PASS the logo waits for the cards");
+        qInfo("PASS the logo waits for the cards and then goes to its place");
     }
     {
         // Where Qt draws in a thread of its own, the line moves without this one, also as a part of History.
@@ -392,7 +403,7 @@ int main(int argc, char **argv) {
         CHECK(begin(start, true, false));
         start.model.insert("reading", 8);
         start.startup->handOver(start.history());
-        const auto waits = [&] { return start.screen && !start.screen->property("ready").toBool(); };
+        const auto waits = [&] { return start.screen && !start.screen->property("ready").toBool() && start.ways == QList<qreal>{0}; };
         QTest::qWait(300);
         CHECK(waits());
         start.model.insert("usable", true);
@@ -420,7 +431,7 @@ int main(int argc, char **argv) {
         key(start.window, Qt::Key_A, "a");
         click(start.window);
         QTest::qWait(300);
-        CHECK(start.screen);
+        CHECK(start.screen && start.ways == QList<qreal>{0});
         CHECK(start.root->property("text") == "a" && start.root->property("clicks") == 0);
         start.model.insert("reading", 0);
         WAIT(!start.screen);
@@ -435,7 +446,7 @@ int main(int argc, char **argv) {
         start.history()->setVisible(false);
         QTest::qWait(1);
         QCoreApplication::processEvents();
-        CHECK(!start.screen);
+        CHECK(!start.screen && start.ways == QList<qreal>{0});
         CHECK(!start.history()->property("arriving").toBool());
     }
     {
@@ -446,15 +457,16 @@ int main(int argc, char **argv) {
         CHECK(!start.screen && !start.history()->property("arriving").toBool());
     }
     {
-        // With reduced motion there is no line.
+        // With reduced motion the logo stands still, and History is simply there.
         Start start;
         CHECK(begin(start, true, true));
         CHECK(!start.screen->findChild<QQuickItem *>("startLine")->isVisible());
         start.startup->handOver(start.history());
         QTest::qWait(100);
-        CHECK(start.screen);
+        CHECK(start.screen && start.ways == QList<qreal>{0});
         start.model.insert("reading", 0);
         WAIT(!start.screen);
+        CHECK(start.ways.size() <= 2);
         CHECK(arrived(start));
     }
     {

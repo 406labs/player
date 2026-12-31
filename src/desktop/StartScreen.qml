@@ -7,7 +7,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
 // Player's logo in the middle of the window while Player starts, over a line that moves. Both stay until the first
-// cards are ready.
+// cards are ready. Then the logo goes to its place in the header, and History appears around it.
 Item {
     id: screen
     objectName: "startScreen"
@@ -29,7 +29,7 @@ Item {
     property real quiet: 0
     onAwaitedChanged: quiet = 0
     FrameAnimation {
-        running: screen.home !== null && historyModel.usable && screen.awaited > 0
+        running: screen.home !== null && historyModel.usable && screen.awaited > 0 && !screen.moving
         onTriggered: screen.quiet += Math.min(frameTime, 1 / 30)
     }
     // How long History stays away without a card that can be used, in milliseconds. A disk that sleeps can take half
@@ -44,34 +44,65 @@ Item {
     onOvertakenChanged: if (overtaken) end()
 
     function end() {
-        if (home) home.arriving = false
+        if (home) {
+            home.arriving = false
+            home.rise = 0
+        }
         finished()
     }
     // The cards are made while the first picture is drawn, which can take a moment. The logo waits for that.
+    property bool moving: false
     FrameAnimation {
-        running: screen.ready && !screen.overtaken
-        onTriggered: if (currentFrame > 1) screen.end()
+        running: screen.ready && !screen.overtaken && !screen.moving
+        onTriggered: {
+            if (currentFrame < 2) return
+            const place = screen.home.logo.mapToItem(screen, 0, 0)
+            logo.goal = Qt.point(place.x, place.y)
+            screen.moving = true
+            move.start()
+        }
+    }
+    ParallelAnimation {
+        id: move
+        readonly property int duration: screen.reducedMotion ? 0 : 400
+        NumberAnimation { target: logo; property: "way"; to: 1; duration: move.duration; easing.type: Easing.InOutCubic }
+        NumberAnimation { target: screen.home; property: "rise"; from: 14; to: 0; duration: move.duration; easing.type: Easing.OutCubic }
+        NumberAnimation { target: cover; property: "opacity"; to: 0; duration: move.duration * .6; easing.type: Easing.OutQuad }
+        NumberAnimation { target: line; property: "opacity"; to: 0; duration: move.duration * .3 }
+        onFinished: screen.end()
     }
 
-    Rectangle { anchors.fill: parent; color: ui.background }
+    Rectangle { id: cover; anchors.fill: parent; color: ui.background }
     // Nobody can mean something they don't see yet.
     MouseArea {
         anchors.fill: parent
+        enabled: !screen.moving
         hoverEnabled: true
         acceptedButtons: Qt.AllButtons
         onWheel: wheel => wheel.accepted = true
+    }
+    // Until the logo arrives, its place in the header is empty, with the soft edges around it.
+    Rectangle {
+        visible: screen.moving
+        x: logo.goal.x - 1; y: logo.goal.y - 1; width: logo.width + 2; height: logo.height + 2
+        color: ui.background
     }
     // The middle of the window, also once a menu bar takes some of its height.
     readonly property real middle: Window.height / 2 - (Window.height - height)
     Rectangle {
         id: logo
         objectName: "startLogo"
+        // From the middle of the window to the place in the header.
+        property real way: 0
+        property point goal
         readonly property real big: Math.max(1, Math.min(4, screen.width / 100, screen.Window.height / 80))
-        x: Math.round((screen.width - width * big) / 2)
-        y: Math.round(screen.middle - height * big / 2)
+        readonly property real fromX: Math.round((screen.width - width * big) / 2)
+        readonly property real fromY: Math.round(screen.middle - height * big / 2)
+        x: fromX + (goal.x - fromX) * way
+        y: fromY + (goal.y - fromY) * way
         width: 23; height: 18; radius: 3
         transformOrigin: Item.TopLeft
-        scale: big
+        scale: big + (1 - big) * way
         color: ui.accent
         // The same mark as in the header. That one is painted a few pictures late.
         Image {

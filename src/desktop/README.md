@@ -102,7 +102,7 @@ On Windows and Linux the CMake option `PLAYER_DEV_BUILD` decides this. It is on 
 
 On first launch the window opens at 1120 × 740 when space allows. Player remembers its last normal size and position, even if you quit in fullscreen, maximized, PiP or the mini player. On Wayland the desktop chooses the position. If the saved display is gone or its layout changed, Player fits the window on the main display.
 
-When Player starts with files in History, the window shows Player’s logo over a moving line until the first cards are ready. Cards on a slow drive, such as a disk that has to wake up, don’t hold up the others and say **Loading…** until it answers. If all your files are on slow drives, the logo stays until the first card is ready, but for 30 seconds at most. Meanwhile, you can use the menu, open a file or type what to search for. A video you open comes first, without the logo. With reduced motion, there’s no line.
+When Player starts with files in History, the window shows Player’s logo over a moving line until the first cards are ready. The logo then moves to its place at the top left and the cards appear. Cards on a slow drive, such as a disk that has to wake up, don’t hold up the others and say **Loading…** until it answers. If all your files are on slow drives, the logo stays until the first card is ready, but for 30 seconds at most. Meanwhile, you can use the menu, open a file or type what to search for. A video you open comes first, without the logo. With reduced motion, there’s no line, and History replaces the logo at once.
 
 On **History**, the heading, search field, cards and expanded files scroll together beneath the fixed toolbar. Use Command+F on macOS or Ctrl+F elsewhere to return to search.
 

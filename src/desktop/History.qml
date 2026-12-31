@@ -16,8 +16,10 @@ Rectangle {
     // The model knows before the rows load, so opening a full History never flashes the empty one.
     readonly property bool empty: visible && historyModel.empty
     function takeFocus() { emptyScreen.item ? emptyScreen.item.takeFocus() : search.forceActiveFocus() }
-    // The start screen still covers everything.
+    // The start screen covers everything until its logo comes to this one. The cards rise a little as they appear.
+    readonly property alias logo: brand
     property bool arriving: false
+    property real rise: 0
     signal playFile(string path)
     signal settingsRequested()
     signal updatesRequested()
@@ -236,6 +238,7 @@ Rectangle {
         RowLayout {
             anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 14; spacing: 12
             Rectangle {
+                id: brand
                 implicitWidth: 23; implicitHeight: 18; radius: 3
                 color: bar.brandBright ? ui.accentInk : home.accent
                 HistoryGlyph {
@@ -337,6 +340,7 @@ Rectangle {
         anchors { top: notice.bottom; bottom: opening.visible ? opening.top : parent.bottom; left: parent.left; right: parent.right }
         anchors.bottomMargin: opening.visible ? 8 : 0
         clip: true; contentWidth: width; contentHeight: page.height
+        transform: Translate { y: home.rise }
         flickableDirection: Flickable.VerticalFlick
         ScrollBar.vertical: ScrollBar { width: 7 }
         function toTop() { cancelFlick(); contentY = 0 }

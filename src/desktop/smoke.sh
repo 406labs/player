@@ -416,6 +416,7 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
         PLAYER_QT_LINES_TEST=1 "$binary" --headless "$tmp/Lantern Quay/Lantern Quay S01E02 Slack Water.mkv"
     fi
     PLAYER_QT_LOOK_UP_TEST=1 "$binary" --headless "$tmp/Episode 2.mkv"
+    PLAYER_QT_START_TEST=1 "$binary" --headless "$tmp/Episode 2.mkv"
     # Plays from a drive and then works with its files, and notes what the window's thread asks it. The drive stops
     # answering now and then. An installed package has no stand-ins to make subtitles with.
     watch=$(ls "$(dirname "$binary")"/drive-watch.* 2>/dev/null || true)
