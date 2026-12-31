@@ -32,6 +32,7 @@
 #include "Updates.h"
 #include "ReleaseNotes.h"
 #include "WindowsIntegration.h"
+#include "QuitKey.h"
 #include "SingleInstance.h"
 #include "WindowPlacement.h"
 #ifdef Q_OS_MACOS
@@ -811,7 +812,6 @@ int main(int argc, char **argv) {
 #ifdef Q_OS_LINUX
     engine.rootContext()->setContextProperty("linuxAppearance", &linuxAppearance);
 #endif
-    QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit);
     engine.addImageProvider("frames", images);
     auto *stills = new HistoryStills;
     engine.addImageProvider("history", stills);
@@ -820,6 +820,10 @@ int main(int argc, char **argv) {
     // Drain it after the window closes, while Qt's JPEG plugin is still loaded.
     const auto drainStills = qScopeGuard([stills] { stills->shutdown(); });
     std::unique_ptr<QQuickWindow> window(offscreen ? new QQuickWindow(control.get()) : new QQuickWindow);
+    QObject::connect(&engine, &QQmlEngine::quit, &app, [&window] {
+        QuitKey::leaveField(*window);
+        QCoreApplication::quit();
+    });
     window->setFormat(format);
     if (offscreen) window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(&context));
     window->setMinimumSize({320, 200});
