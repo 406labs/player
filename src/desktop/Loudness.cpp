@@ -106,15 +106,18 @@ constexpr int rampSteps = 20;
 Loudness::Loudness(Apply apply) : apply(std::move(apply)) {
     // Measuring waits a moment, so it never competes with opening the file.
     settle.setSingleShot(true);
-    settle.setInterval(2000);
+    settle.setInterval(settlePause);
     connect(&settle, &QTimer::timeout, this, &Loudness::refresh);
     ramp.setInterval(50);
     connect(&ramp, &QTimer::timeout, this, &Loudness::step);
+    retry.setSingleShot(true);
+    connect(&retry, &QTimer::timeout, this, &Loudness::refresh);
     deadline.setSingleShot(true);
-    deadline.setInterval(15 * 60 * 1000);
+    deadline.setInterval(timeLimit);
     connect(&deadline, &QTimer::timeout, this, [this] {
         const auto path = running;
         cancel();
+        // Another run would most likely take as long.
         done.insert(path);
         refresh();
     });
@@ -147,6 +150,7 @@ double Loudness::opened(const QString &path, bool isVideo, int selected, const s
     playing = false;
     next.clear();
     done.clear();
+    failures.clear();
     target = applied = on && video ? storedGain() : 0;
     emit changed();
     refresh();
@@ -180,6 +184,7 @@ void Loudness::leaving(const QString &opening) {
     if (running.isEmpty()) looking.drop();
     ramp.stop();
     settle.stop();
+    retry.stop();
     current.clear();
     playingFile.reset();
     video = playing = false;
@@ -197,20 +202,28 @@ void Loudness::closed() {
 void Loudness::refresh() {
     if (!on) {
         looking.drop();
+        retry.stop();
         cancel();
         return;
     }
-    // A file that is no longer current or next isn't worth reading to the end.
+    QStringList wanted;
+    retry.stop();
+    for (const auto &path : {video ? current : QString(), next}) {
+        if (path.isEmpty() || done.contains(path)) continue;
+        const auto left = failures.contains(path) ? int(failures[path].pause.remainingTime()) : 0;
+        if (!left) wanted << path;
+        // The timer can end a little early, and then starts once more.
+        else if (!retry.isActive() || left < retry.remainingTime()) retry.start(left);
+    }
     if (!running.isEmpty()) {
-        if (running != current && running != next) cancel();
-        else return;
+        // The next file may only use the pause of the playing one, and starts over after it.
+        const bool inTheWay = running == next && failures.contains(current) && wanted.contains(current);
+        // A file that is no longer current or next isn't worth reading to the end.
+        if (running == current || (running == next && !inTheWay)) return;
+        cancel();
     }
     looking.drop();
-    if (!playing || settle.isActive()) return;
-    QStringList wanted;
-    for (const auto &path : {video ? current : QString(), next})
-        if (!path.isEmpty() && !done.contains(path)) wanted << path;
-    if (wanted.isEmpty()) return;
+    if (!playing || settle.isActive() || wanted.isEmpty()) return;
     struct Found { QString path; std::optional<LoudnessScan::Snapshot> file; };
     looking.ask([wanted]() -> Found {
         // The file as it is before FFmpeg reads it, so a replacement can't take its levels.
@@ -222,6 +235,8 @@ void Loudness::refresh() {
 
 void Loudness::launch(const QString &path, const std::optional<LoudnessScan::Snapshot> &file) {
     running = path;
+    // One that isn't there can come back with its drive, but until then there's nothing to start a program for.
+    if (!file) return fail();
     probing = true;
     ++runs;
     scanned = file;
@@ -244,18 +259,19 @@ void Loudness::run(const QString &program, const QStringList &arguments) {
 void Loudness::finished() {
     const bool ok = process->exitStatus() == QProcess::NormalExit && process->exitCode() == 0;
     if (probing) {
-        streams = ok ? LoudnessScan::parseStreams(process->readAllStandardOutput()) : QList<int>{};
+        if (!ok) return fail();
+        streams = LoudnessScan::parseStreams(process->readAllStandardOutput());
         // A file without audio has nothing to measure.
-        if (streams.isEmpty()) return fail();
+        if (streams.isEmpty()) return giveUp();
         probing = false;
         run("ffmpeg", LoudnessScan::measureArguments(running, streams));
         return;
     }
     const auto measured = ok ? LoudnessScan::parseLevels(process->readAllStandardError(), streams) : QMap<int, double>{};
-    if (measured.isEmpty() || !scanned) return fail();
+    if (measured.isEmpty()) return fail();
     // A file renamed, replaced or rewritten during the run keeps no level.
     looking.ask([path = running, file = *scanned] { return LoudnessScan::snapshot(path) == file; }, [this, measured](bool same) {
-        if (!same) return fail();
+        if (!same) return giveUp();
         const auto path = std::exchange(running, QString());
         deadline.stop();
         done.insert(path);
@@ -268,7 +284,19 @@ void Loudness::finished() {
 }
 
 void Loudness::fail() {
-    done.insert(std::exchange(running, QString()));
+    auto &failure = failures[running];
+    if (++failure.runs > retries) return giveUp();
+    failure.pause.setRemainingTime(retryPause);
+    ended();
+}
+
+void Loudness::giveUp() {
+    done.insert(running);
+    ended();
+}
+
+void Loudness::ended() {
+    running.clear();
     deadline.stop();
     emit changed();
     refresh();
