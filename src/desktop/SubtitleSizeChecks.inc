@@ -1,6 +1,7 @@
             // Panels take room from the picture. Text has to shrink as much as the picture does, whichever panel is open and
             // whatever shape the video has, and never jump on the way.
-            const QDir folder(qEnvironmentVariable("PLAYER_QT_SUBTITLE_SIZE_TEST"));
+            // Player goes by the real path. On a Mac, the way to the temporary folder has a link in it.
+            const QDir folder(QFileInfo(qEnvironmentVariable("PLAYER_QT_SUBTITLE_SIZE_TEST")).canonicalFilePath());
             auto *viewport = item("videoViewport");
             auto *clips = qmlContext(&root)->contextProperty("clips").value<QObject *>();
             auto *prefs = qmlContext(&root)->contextProperty("prefs").value<QObject *>();
