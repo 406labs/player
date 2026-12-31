@@ -39,6 +39,7 @@ static constexpr uint64_t filterReply = 7;
 static constexpr uint64_t backstepReply = 8;
 static constexpr uint64_t endReply = 9;
 static constexpr uint64_t texturesReply = 13;
+static constexpr uint64_t pauseChangedReply = 14;
 // The number of the seek follows in the higher bits.
 static constexpr uint64_t seekReply = 10, positionReply = 11, endedReply = 12;
 // The equalizer's own requests have 13.
@@ -127,7 +128,8 @@ Playback::Deck *Playback::addDeck() {
     mpv_observe_property(mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "video-out-params/aspect", MPV_FORMAT_DOUBLE);
-    mpv_observe_property(mpv, 0, "pause", MPV_FORMAT_FLAG);
+    // With a value, mpv would say nothing when a file ends as it continues, since it's paused before and after.
+    mpv_observe_property(mpv, 0, "pause", MPV_FORMAT_NONE);
     mpv_observe_property(mpv, endReply, "eof-reached", MPV_FORMAT_FLAG);
     mpv_observe_property(mpv, 0, "sub-visibility", MPV_FORMAT_FLAG);
     mpv_observe_property(mpv, 0, "track-list", MPV_FORMAT_NODE);
@@ -2155,10 +2157,12 @@ void Playback::drain() {
             mpv_unobserve_property(deck.client.get(), endReply);
             mpv_observe_property(deck.client.get(), endReply, "eof-reached", MPV_FORMAT_FLAG);
         }
-        if (event->event_id == MPV_EVENT_PROPERTY_CHANGE || (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == pauseReply)) {
+        const bool pauseAnswered = event->event_id == MPV_EVENT_GET_PROPERTY_REPLY &&
+            (event->reply_userdata == pauseReply || event->reply_userdata == pauseChangedReply);
+        if (event->event_id == MPV_EVENT_PROPERTY_CHANGE || pauseAnswered) {
             const auto *p = static_cast<mpv_event_property *>(event->data);
             const bool known = event->error >= 0 && p->format == MPV_FORMAT_FLAG;
-            if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY) --deck.pauses;
+            if (event->reply_userdata == pauseReply) --deck.pauses;
             if (qstrcmp(p->name, "eof-reached") == 0) {
                 deck.ended = false;
                 // A report can be out of date, as when another file has loaded since. Ask before acting on it.
@@ -2168,14 +2172,16 @@ void Playback::drain() {
                 }
             }
             if (qstrcmp(p->name, "time-pos") == 0) deck.showed(speed());
-            // Until mpv has answered every request, it can still report what it did before them.
-            if (qstrcmp(p->name, "pause") == 0 && known && !deck.pauses) deck.paused = *static_cast<int *>(p->data);
+            // mpv only reports that it may have changed, so ask.
+            if (qstrcmp(p->name, "pause") == 0 && !pauseAnswered) mpv_get_property_async(deck.client.get(), pauseChangedReply, "pause", MPV_FORMAT_FLAG);
+            // Until mpv has answered every request, it can still say what it did before them.
+            if (pauseAnswered && known && !deck.pauses) deck.paused = *static_cast<int *>(p->data);
         }
         if (&deck != active) {
             handleOther(deck, *event);
             continue;
         }
-        if (loaded && event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == pauseReply && !deck.pauses) {
+        if (loaded && pauseAnswered && !deck.pauses) {
             paused = completed || scrubbing || pausedNow();
             dirty = true;
         }
@@ -2253,7 +2259,6 @@ void Playback::drain() {
                 videoAspect = *static_cast<double *>(p->data);
                 emit videoAspectChanged();
             }
-            if (name == "pause" && !deck.pauses) paused = completed || scrubbing || pausedNow();
             if (name == "sub-visibility") {
                 subtitles = *static_cast<int *>(p->data);
                 emit subtitleLineChanged();
