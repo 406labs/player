@@ -296,12 +296,16 @@ void History::opened(const QString &path, double duration, int bookmarkCount, co
     entries.prepend(row);
     if (entries.size() > limit) entries.removeLast();
     folders.clear();
+    enter(path);
+    persist();
+}
+
+void History::enter(const QString &path) {
     activeFolder = QFileInfo(path).absolutePath();
     ++episodeRevision;
     episodeRecords.clear();
     status.clear();
     emit folderChanged();
-    persist();
 }
 
 void History::updateProgress(const QString &path, double position, double duration, int bookmarkCount, const QString &chapter) {
@@ -427,6 +431,13 @@ QVariantMap History::lastVideo() const {
     for (const auto &entry : entries)
         if (const auto row = entry.toMap(); !isAudio(row)) return row;
     return {};
+}
+
+QStringList History::videos() const {
+    QStringList files;
+    for (const auto &entry : entries)
+        if (const auto row = entry.toMap(); !isAudio(row)) files << row["path"].toString();
+    return files;
 }
 
 QVariantMap History::entry(const QString &path) const {

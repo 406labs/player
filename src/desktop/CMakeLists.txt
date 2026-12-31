@@ -75,6 +75,8 @@ set_source_files_properties(ModelCatalog.cpp PROPERTIES COMPILE_DEFINITIONS "PLA
 add_library(local-transcription STATIC LocalTranscription.cpp LocalTranslation.cpp TranslationCues.cpp SubtitleCreation.cpp SubtitleQueue.cpp SubtitleBatch.cpp
     SubtitleTurn.h SubtitleWork.h VideoTracks.cpp SystemMemory.cpp)
 target_link_libraries(local-transcription PUBLIC transcription-models transcription-cues media-process language-detector)
+add_library(episode-text STATIC LineMatch.cpp MatroskaText.cpp EpisodeText.cpp LineSearch.cpp)
+target_link_libraries(episode-text PUBLIC local-transcription)
 add_library(language-detector STATIC LanguageDetector.cpp LanguageModel.cpp LanguageDownload.cpp)
 target_link_libraries(language-detector PUBLIC transcription-models PRIVATE cld2)
 if(BUILD_TESTING)
@@ -205,6 +207,12 @@ if(BUILD_TESTING)
     add_executable(media-extraction-tests MediaExtractionTests.cpp)
     target_link_libraries(media-extraction-tests PRIVATE Qt6::Core media-process)
     add_test(NAME media-extraction COMMAND media-extraction-tests)
+    add_executable(matroska-text-tests MatroskaTextTests.cpp)
+    target_link_libraries(matroska-text-tests PRIVATE episode-text)
+    add_test(NAME matroska-text COMMAND matroska-text-tests)
+    add_executable(line-search-tests LineSearchTests.cpp TVmaze.cpp TVmaze.h)
+    target_link_libraries(line-search-tests PRIVATE episode-text Qt6::Quick)
+    add_test(NAME line-search COMMAND line-search-tests)
     add_executable(waveform-buffer-tests WaveformBufferTests.cpp)
     target_link_libraries(waveform-buffer-tests PRIVATE Qt6::Core media-process)
     add_test(NAME waveform-buffer COMMAND waveform-buffer-tests)
@@ -288,12 +296,12 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h MediaFile.
     SubdlClient.cpp SubdlClient.h SubdlData.cpp SubdlData.h
     FinderTracking.cpp FinderTracking.h ProgressComments.cpp ProgressComments.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h
     MediaTypes.h WindowsIntegration.cpp WindowsIntegration.h DefaultPlayer.cpp DefaultPlayer.h LinuxIntegration.cpp LinuxIntegration.h)
-target_link_libraries(player-qt PRIVATE player-updates local-transcription)
+target_link_libraries(player-qt PRIVATE player-updates local-transcription episode-text)
 add_dependencies(player-qt player-whisper translation-runtime)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml IconButton.qml CloseButton.qml Glyph.qml FeedbackCard.qml
     MiniPlayerControls.qml WindowGrip.qml PictureWheel.qml MenuStrip.qml OverlayPill.qml SleepWarning.qml
     update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/windows-msi.ps1 update/install-deb.sh update/install-appimage.sh
-    ClipDrawer.qml SubtitleSyncPanel.qml SyncDrawer.qml SyncAdjustments.qml DriftControls.qml WaveTimeline.qml WaveControls.qml SyncButton.qml CueRow.qml PanelPopup.qml
+    ClipDrawer.qml SubtitleSyncPanel.qml SyncDrawer.qml SyncAdjustments.qml DriftControls.qml WaveTimeline.qml WaveControls.qml SyncButton.qml CueRow.qml LineRow.qml PanelPopup.qml
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml UpdatesPage.qml
     OnDemand.qml KeyNames.qml PlaybackMenu.qml
     WhatsNew.qml RELEASES.md

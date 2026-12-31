@@ -38,6 +38,7 @@ static constexpr uint64_t pauseReply = 6;
 static constexpr uint64_t filterReply = 7;
 static constexpr uint64_t backstepReply = 8;
 static constexpr uint64_t endReply = 9;
+static constexpr uint64_t cacheReply = 15;
 static constexpr uint64_t texturesReply = 13;
 static constexpr uint64_t pauseChangedReply = 14;
 // The number of the seek follows in the higher bits.
@@ -1241,8 +1242,13 @@ void Playback::positionChanged(double seconds, bool answer) {
         return;
     }
     const bool settling = seekInProgress();
+    const double before = position;
     observePosition(seconds, answer);
     if (settling && !seekInProgress() && paused) save();
+    // Whoever plays on for this long keeps watching here.
+    if (!lookUpFrom || settling || paused || position <= before) return;
+    lookUpFrom->watched += qMin(position - before, 1.);
+    if (lookUpFrom->watched > enoughToStay) stay();
 }
 std::optional<double> Playback::readTime() {
     auto *reader = active->reader.get();
@@ -1384,7 +1390,7 @@ void Playback::releaseFrame() {
     emit changed();
 }
 void Playback::resetMedia(const QString &opening) {
-    settledPosition();
+    left = wayBack(true);
     save(true);
     restoreDecoder();
     decoderSeek = DecoderSeek::No;
@@ -1411,6 +1417,8 @@ void Playback::resetMedia(const QString &opening) {
     restoring.drop();
     adding.drop();
     capturing.drop();
+    setLookUp({});
+    lowCache = false;
     loaded = hasVideo = paused = pictureHidden = false;
     videoAspect = 0;
     aspectIndex = 0;
@@ -1466,6 +1474,62 @@ void Playback::closeFile() {
     emit changed();
 }
 void Playback::open(const QString &path) { openAt(path, -1); }
+void Playback::lookUp(const QString &path, double seconds) {
+    if (loaded && samePath(file, path)) {
+        // Whatever else was chosen and still waits for its drive doesn't count any more.
+        choosing.drop();
+        finishOpening();
+        const auto from = wayBack(false);
+        // The place to go back to is also the one to continue at next time.
+        if (!lookUpFrom) save();
+        setLookUp(from);
+        seek(seconds);
+        if (pausedNow()) togglePause();
+        return;
+    }
+    openAt(path, seconds, [this] { setLookUp(left); });
+}
+void Playback::goBack() {
+    if (!lookUpFrom || lookUpFrom->file.isEmpty()) return;
+    const auto from = *lookUpFrom;
+    if (!loaded || file != from.file) return openAt(from.file, from.position);
+    setLookUp({});
+    // It's still saved from before the look-up.
+    seek(from.position);
+}
+void Playback::stay() {
+    if (!lookUpFrom) return;
+    setLookUp({});
+    if (!loaded) return;
+    enterHistory();
+    settledPosition();
+    save();
+}
+Playback::LookUp Playback::wayBack(bool leaving) {
+    settledPosition();
+    // The same place that is saved. A file that is still opening goes back to where it opens.
+    auto from = lookUpFrom.value_or(LookUp{file, loaded ? placeToSave(leaving) : openingPlace()});
+    if (from.position < 0) from.position = record.position;
+    from.watched = 0;
+    return from;
+}
+void Playback::setLookUp(std::optional<LookUp> value) {
+    const auto before = lookedFrom();
+    lookUpFrom = std::move(value);
+    if (lookedFrom() != before) emit lookUpChanged();
+}
+QVariantMap Playback::lookedFrom() const {
+    if (!lookUpFrom || lookUpFrom->file.isEmpty()) return {};
+    return {{"path", lookUpFrom->file}, {"file", QFileInfo(lookUpFrom->file).fileName()}, {"position", lookUpFrom->position}, {"here", lookUpFrom->file == file}};
+}
+bool Playback::starving() {
+    if (opening() || (!loaded && !file.isEmpty())) return true;
+    if (!loaded || paused || completed) return false;
+    if (seekInProgress()) return true;
+    mpv_get_property_async(handle(), cacheReply, "demuxer-cache-duration", MPV_FORMAT_DOUBLE);
+    // Near the end there's nothing left to read.
+    return lowCache && duration - position > 2;
+}
 void Playback::openAt(const QString &path, double seconds) { openAt(path, seconds, {}); }
 void Playback::openAt(const QString &path, double seconds, const std::function<void()> &opened) {
     find(path, [=](const MediaFile &found) {
@@ -1648,19 +1712,27 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     emit mediaReady();
     loudness.started();
     updateUpcoming();
-    history.opened(file, duration, record.bookmarks.size(), navigation.chapterTitle(record.position),
-                   !hasVideo, audioTitle, audioArtist, media.volume);
+    if (lookUpFrom) history.enter(file);
+    else enterHistory();
     setPaused(false);
     paused = false;
     silentFrom = position;
     if (active->outputLost) outputSettling.start();
     emit changed();
 }
-void Playback::save(bool leaving) {
-    if (!loaded) return;
+void Playback::enterHistory() {
+    history.opened(file, duration, record.bookmarks.size(), navigation.chapterTitle(record.position),
+                   !hasVideo, audioTitle, audioArtist, media.volume);
+}
+double Playback::placeToSave(bool leaving) const {
     // A jump close to the end doesn't make the file watched before mpv has shown or played something there.
     const bool undecided = unproven && !endedEarly(position, duration) && (!leaving || checkingEnd || endMissing);
-    record.updateProgress(undecided ? reached : position, duration);
+    return undecided ? reached : position;
+}
+void Playback::save(bool leaving) {
+    if (!loaded) return;
+    // Tracks, timing and marks are saved during a look-up too, but not the place.
+    if (!lookUpFrom) record.updateProgress(placeToSave(leaving), duration);
     if (!store.save(file, record)) fail(tr("Could not save playback progress."));
     emit progressSaved(file, record.percent());
     history.updateProgress(file, record.position, record.duration > 0 ? record.duration : duration,
@@ -1777,8 +1849,8 @@ void Playback::endReached(bool early) {
     // Returning to History saves the file without starting another scan.
     if (!clipEditing && (sleepFade || (early ? sleep.stopsAfterThisFile() : sleep.finishFile()))) return stopForSleep();
     save();
-    // Nothing follows while another file that was chosen is still opening.
-    if (early || clipEditing || opening()) return;
+    // Nothing follows while another file that was chosen is still opening, or someone only looks something up.
+    if (early || clipEditing || opening() || lookUpFrom) return;
     if (completionPolicy() == "history") closeFile();
     else if (completionPolicy() != "never") {
         advanceAfterScan = true;
@@ -2136,6 +2208,11 @@ void Playback::drain() {
             deck.stood = 0;
         }
         if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == editReply) --deck.edits;
+        if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == cacheReply) {
+            // Normally about a second is there. Not every file says.
+            if (&deck == active) lowCache = event->error >= 0 && *static_cast<double *>(static_cast<mpv_event_property *>(event->data)->data) < .4;
+            continue;
+        }
         if (event->event_id == MPV_EVENT_AUDIO_RECONFIG && !deck.edits) deck.equalizer->outputChanged();
         if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) askForOutput(deck);
         if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == outputReply) {

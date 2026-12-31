@@ -15,6 +15,7 @@
 #include "OnlineSubtitles.h"
 #include "OpenSubtitles.h"
 #include "LanguageDownload.h"
+#include "LineSearch.h"
 #include "LocalTranscription.h"
 #include "MediaExtraction.h"
 #include "MediaTypes.h"
@@ -743,6 +744,33 @@ int main(int argc, char **argv) {
     QObject::connect(&exporter, &ClipExport::changed, &jobs, setBusy);
     QObject::connect(&openSubtitles, &OpenSubtitles::changed, &jobs, setBusy);
     QObject::connect(&subtitleQueue, &SubtitleQueue::changed, &jobs, setBusy);
+    // Playback comes first, then what the user started and Skip Intro. The search only reads what is left over.
+    const auto pace = [&] {
+        if (player.starving()) return LineSearch::Pace::Wait;
+        return segments.working() || exporter.running() || openSubtitles.work().creation.busy() || subtitleQueue.active() ? LineSearch::Pace::Rest : LineSearch::Pace::Free;
+    };
+    const auto cache = HistoryStills::folder();
+    LineSearch lineSearch({cache.isEmpty() ? QString() : QFileInfo(cache).path() + "/episode-lines",
+                           [&](const QString &name, const QString &query) { return history.matches(name, query); }, TVmaze::parse, pace});
+    const auto keepText = [&] { lineSearch.setHistory(history.videos()); };
+    keepText();
+    QObject::connect(&history, &History::changed, &lineSearch, keepText);
+    const auto listEpisodes = [&] {
+        // While another file opens, the list stays.
+        if (player.mediaPath().isEmpty()) return;
+        lineSearch.setEpisodes(QFileInfo(player.mediaPath()).absolutePath(), player.episodes);
+        lineSearch.recheck();
+    };
+    QObject::connect(&player, &Playback::folderChanged, &lineSearch, listEpisodes);
+    QObject::connect(&player, &Playback::mediaReady, &lineSearch, listEpisodes);
+    QObject::connect(&player, &Playback::tracksChanged, &lineSearch, [&] {
+        for (const auto &track : std::as_const(player.subtitleTracks))
+            if (track.toMap()["selected"].toBool()) lineSearch.setLanguage(track.toMap()["lang"].toString());
+        // There can be new ones among them.
+        lineSearch.recheck();
+    });
+    QObject::connect(&player, &Playback::subtitleTimingChanged, &lineSearch, &LineSearch::recheck);
+    QObject::connect(&subtitleQueue, &SubtitleQueue::listed, &lineSearch, &LineSearch::recheck);
     // Headless runs never register with the desktop or query file associations.
     const bool desktop = !smoke && app.platformName() != "offscreen" && app.platformName() != "minimal";
     if (desktop && WindowsIntegration::supported()) {
@@ -822,6 +850,7 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("finderTracking", &finder);
     engine.rootContext()->setContextProperty("segments", &segments);
     engine.rootContext()->setContextProperty("subtitleSync", &subtitleSync);
+    engine.rootContext()->setContextProperty("lineSearch", &lineSearch);
     engine.rootContext()->setContextProperty("audioWave", &audioWave);
     engine.rootContext()->setContextProperty("clips", &exporter);
     QQmlComponent style(&engine, QUrl("qrc:/InterfaceStyle.qml"));

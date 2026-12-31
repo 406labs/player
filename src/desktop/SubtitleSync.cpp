@@ -10,7 +10,6 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSaveFile>
-#include <QStringTokenizer>
 #include <utility>
 #include <QUuid>
 #include <algorithm>
@@ -19,17 +18,8 @@
 
 namespace {
 using namespace MediaExtraction;
-
-QString plain(QString text) {
-    static const QRegularExpression markup(R"(<[^>]+>|\{\\[^}]*\})");
-    return text.remove(markup).replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").simplified();
-}
-
-QString folded(const QString &text) {
-    static const QRegularExpression accents(R"(\p{M})"), punctuation(R"([^\p{L}\p{N}]+)");
-    return text.normalized(QString::NormalizationForm_D).toCaseFolded().remove(accents).replace(punctuation, " ").simplified();
-}
-
+using LineMatch::folded;
+using LineMatch::plain;
 }
 
 SubtitleSync::SubtitleSync(Playback &player, const AudioWaveform &wave) : player(player), wave(wave) {
@@ -145,7 +135,7 @@ void SubtitleSync::decode() {
         ass = styled;
         source = data;
         cues = SubtitleTiming::parseSrt(source);
-        for (const auto &cue : std::as_const(cues)) searchText.append(folded(plain(cue.text)));
+        for (const auto &cue : std::as_const(cues)) searchText.append(LineMatch::line(cue.start, cue.end, plain(cue.text)));
         message = cues.isEmpty() ? tr("No subtitle lines could be read from this track.") : QString();
         if (!cues.isEmpty() && !timing.shifts.isEmpty() && !render(timing))
             message = tr("Could not apply saved shifts.");
@@ -167,9 +157,9 @@ void SubtitleSync::rebuild() {
         const auto &cue = cues.at(i);
         const auto start = timing.videoTime(cue.start, cue.start);
         starts.insert(start, i);
-        const auto text = plain(cue.text);
+        const auto &text = searchText.at(i).text;
         if (!words.isEmpty()) {
-            const auto &value = searchText.at(i);
+            const auto &value = searchText.at(i).folded;
             if (!std::all_of(words.begin(), words.end(), [&](const auto &word) { return value.contains(word); })) continue;
         }
         visibleRows.append(QVariantMap{{"index", i}, {"start", start}, {"end", timing.videoTime(cue.end, cue.start)}, {"text", text}});
@@ -178,37 +168,21 @@ void SubtitleSync::rebuild() {
     positionChanged();
 }
 
-// Accept a missing, extra or mistyped character, or a swapped pair.
-// Keep short terms literal to avoid swamping the results with false matches.
-static bool nearWord(QStringView word, QStringView candidate) {
-    if (word.size() < 4 || qAbs(word.size() - candidate.size()) > 1) return false;
-    if (word.size() < candidate.size()) std::swap(word, candidate);
-    qsizetype i = 0;
-    while (i < candidate.size() && word[i] == candidate[i]) ++i;
-    if (i == candidate.size()) return true;
-    if (word.size() != candidate.size()) return word.sliced(i+1) == candidate.sliced(i);
-    if (word.sliced(i+1) == candidate.sliced(i+1)) return true;
-    return i+1 < word.size() && word[i] == candidate[i+1] && word[i+1] == candidate[i] &&
-           word.sliced(i+2) == candidate.sliced(i+2);
-}
-
 QVariantList SubtitleSync::findLines(const QString &text) const {
-    const auto words = folded(text).split(' ', Qt::SkipEmptyParts);
-    if (words.isEmpty()) return {};
+    QList<LineMatch::View> lines;
+    QList<int> indexes;
+    for (const int index : starts) {
+        const auto &line = searchText.at(index);
+        lines.append({line.start, line.end, line.folded, line.open});
+        indexes.append(index);
+    }
     QVariantList exact, fuzzy;
-    for (auto it = starts.cbegin(); it != starts.cend(); ++it) {
-        const auto &line = searchText.at(*it);
-        bool approximate = false;
-        const bool matches = std::all_of(words.begin(), words.end(), [&](const auto &word) {
-            if (line.contains(word)) return true;
-            if (word.size() < 4) return false;
-            approximate = true;
-            for (auto part : qTokenize(line, u' '))
-                if (nearWord(word, part)) return true;
-            return false;
-        });
-        if (matches) (approximate ? fuzzy : exact).append(QVariantMap{
-            {"index", *it}, {"start", it.key()}, {"text", plain(cues.at(*it).text)}});
+    for (const auto &match : LineMatch::Query(text).find(lines)) {
+        const int index = indexes.at(match.line);
+        auto words = searchText.at(index).text;
+        if (match.joined) words += " " + searchText.at(indexes.at(match.line + 1)).text;
+        (match.approximate ? fuzzy : exact).append(QVariantMap{
+            {"index", index}, {"start", timing.videoTime(cues.at(index).start, cues.at(index).start)}, {"text", words}});
     }
     return exact + fuzzy;
 }

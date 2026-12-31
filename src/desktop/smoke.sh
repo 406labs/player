@@ -348,6 +348,39 @@ ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -c:v copy -c:a 
 cp "$tmp/Loudness/Theme.m4a" "$tmp/Loudness/Mixed/02.m4a"
 # A video behind an audio suffix.
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy -f mp4 "$tmp/Blend/Hidden/2.m4a"
+# Episodes with something to look for. The last one has no text.
+mkdir "$tmp/Lantern Quay"
+episode() {
+    ffmpeg -loglevel error -i "$tmp/Episode 2.mkv" -f srt -i - -map 0:v -map 0:a:0 -map 1:s -c copy \
+      -metadata:s:s:0 language=eng "$tmp/Lantern Quay/Lantern Quay $1.mkv"
+}
+episode "S01E01 First Light" <<'LINES'
+1
+00:00:02,500 --> 00:00:03,500
+Who gave you the key to the lighthouse?
+
+2
+00:00:04,500 --> 00:00:05,500
+Not before slack water.
+
+3
+00:00:07,500 --> 00:00:08,500
+The lighthouse was never locked,
+
+4
+00:00:08,600 --> 00:00:09,500
+there is no key.
+LINES
+episode "S01E02 Slack Water" <<'LINES'
+1
+00:00:03,500 --> 00:00:04,500
+Leave the lighthouse key under the third step.
+
+2
+00:00:09,500 --> 00:00:11,000
+The whole harbour heard it.
+LINES
+ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy "$tmp/Lantern Quay/Lantern Quay S01E03.mkv"
 # What each job leaves when Player crashes, with the note that says where. A folder without a note
 # can belong to an older Player. In a source build, another Player is still working too.
 native() { if command -v cygpath > /dev/null; then cygpath -am "$1"; else echo "$1"; fi; }
@@ -374,6 +407,12 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     kind=ui
     if [ -x "$(dirname "$binary")/local-translation-tests" ]; then kind=fixture; fi
     PLAYER_QT_TRANSLATION_TEST="$kind" "$binary" --headless "$tmp/Episode 2.mkv"
+    if [ "$#" -ge 2 ]; then
+        PLAYER_QT_LINES_TEST=1 "$binary" --headless --capture "$2" "$tmp/Lantern Quay/Lantern Quay S01E02 Slack Water.mkv"
+    else
+        PLAYER_QT_LINES_TEST=1 "$binary" --headless "$tmp/Lantern Quay/Lantern Quay S01E02 Slack Water.mkv"
+    fi
+    PLAYER_QT_LOOK_UP_TEST=1 "$binary" --headless "$tmp/Episode 2.mkv"
     # Plays from a drive and then works with its files, and notes what the window's thread asks it. The drive stops
     # answering now and then. An installed package has no stand-ins to make subtitles with.
     watch=$(ls "$(dirname "$binary")"/drive-watch.* 2>/dev/null || true)
@@ -409,9 +448,10 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
         echo "PASS the window's thread never asks a drive about a file ($part)"
     done
     unset PLAYER_QT_DRIVE_WORK_TEST PLAYER_QT_TRANSCRIPTION_TEST PLAYER_QT_TRANSLATION_TEST
-    # Quits while a drive doesn't answer, once with mpv waiting for it and once with History, and while Player asks
-    # about subtitles it's creating. An installed package has no stand-in to create them with.
-    for waiting in video history question; do
+    # Quits while a drive doesn't answer, once with mpv waiting for it and once with History, while someone looks at a
+    # line of another episode, and while Player asks about subtitles it's creating. An installed package has no stand-in
+    # to create them with.
+    for waiting in video history look-up question; do
         if [ $waiting = question ]; then
             [ -x "$(dirname "$binary")/local-translation-tests" ] || continue
             export PLAYER_QT_TRANSLATION_TEST=fixture

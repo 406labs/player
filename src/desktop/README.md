@@ -168,6 +168,8 @@ If a video looks stretched or squashed, choose **View → Aspect Ratio** or righ
 
 The left sidebar slides in beside the video and playback controls. For files with chapters, select **Chapters** to search by title or jump to a chapter. **Current chapter** clears the filter and returns to the playing chapter. On narrow windows the panel can cover part of the video to leave room for the controls.
 
+The search under **Episodes** finds episodes by name and lines by what was said, in all text subtitles of the folder’s videos. After you choose a line, **Back to…** over the picture returns to where you were. History and saved places stay the same until you keep watching for two minutes or close that button. Player keeps the text of folders in History, up to 50 MB, and deletes it with them.
+
 The default rail follows the Swift controller dimensions. Below 538 logical pixels the timeline moves above the buttons. Below 398 pixels the utility controls move into **More**. In fullscreen and PiP, controls hide after three seconds without pointer activity, even when paused or hovering over the rail. Moving the pointer anywhere inside the window reveals the controls and restarts the timer. In PiP, the controls also slide away as soon as the pointer leaves the window and slide back in on entry. Scrubbing and open panels keep the controls visible.
 
 Comma and period pause playback and show a Previous frame or Next frame card. When using VideoToolbox, the first backward step switches to software decoding for frame inspection. Resuming playback restores the original decoder setting.
