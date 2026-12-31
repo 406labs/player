@@ -64,7 +64,7 @@ if(APPLE)
     target_link_libraries(playback-store PRIVATE "-framework CoreFoundation")
 endif()
 include(CTest)
-add_library(transcription-cues STATIC TranscriptionCues.cpp TranscriptionDialogue.cpp TranscriptionLayout.cpp)
+add_library(transcription-cues STATIC TranscriptionCues.cpp TranscriptionDialogue.cpp TranscriptionLayout.cpp SpokenLanguages.cpp)
 target_link_libraries(transcription-cues PUBLIC playback-store)
 include(Whisper.cmake)
 include(Translation.cmake)
@@ -73,8 +73,10 @@ add_library(transcription-models STATIC TranscriptionModels.cpp ModelCatalog.cpp
 target_link_libraries(transcription-models PUBLIC Qt6::Network media-process job-folder)
 set_source_files_properties(ModelCatalog.cpp PROPERTIES COMPILE_DEFINITIONS "PLAYER_QT_VERSION=\"${PLAYER_QT_VERSION}\"")
 add_library(local-transcription STATIC LocalTranscription.cpp LocalTranslation.cpp TranslationCues.cpp SubtitleCreation.cpp SubtitleQueue.cpp SubtitleBatch.cpp
-    SubtitleTurn.h VideoTracks.cpp SystemMemory.cpp)
+    SubtitleTurn.h SubtitleWork.h VideoTracks.cpp SystemMemory.cpp)
 target_link_libraries(local-transcription PUBLIC transcription-models transcription-cues media-process language-detector)
+add_library(episode-text STATIC LineMatch.cpp MatroskaText.cpp EpisodeText.cpp LineSearch.cpp)
+target_link_libraries(episode-text PUBLIC local-transcription)
 add_library(language-detector STATIC LanguageDetector.cpp LanguageModel.cpp LanguageDownload.cpp)
 target_link_libraries(language-detector PUBLIC transcription-models PRIVATE cld2)
 if(BUILD_TESTING)
@@ -84,6 +86,9 @@ if(BUILD_TESTING)
     add_executable(transcription-cues-tests TranscriptionCuesTests.cpp)
     target_link_libraries(transcription-cues-tests PRIVATE transcription-cues)
     add_test(NAME transcription-cues COMMAND transcription-cues-tests)
+    add_executable(spoken-languages-tests SpokenLanguagesTests.cpp)
+    target_link_libraries(spoken-languages-tests PRIVATE transcription-cues)
+    add_test(NAME spoken-languages COMMAND spoken-languages-tests)
     add_executable(local-transcription-tests LocalTranscriptionTests.cpp)
     target_link_libraries(local-transcription-tests PRIVATE local-transcription)
     add_test(NAME local-transcription COMMAND local-transcription-tests)
@@ -92,6 +97,9 @@ if(BUILD_TESTING)
     add_test(NAME translation COMMAND translation-tests)
     add_executable(local-translation-tests LocalTranslationTests.cpp)
     target_link_libraries(local-translation-tests PRIVATE local-transcription)
+    if(PLAYER_GGML_VARIANTS)
+        target_compile_definitions(local-translation-tests PRIVATE PLAYER_GGML_VARIANTS)
+    endif()
     add_dependencies(local-translation-tests translation-runtime)
     add_test(NAME local-translation COMMAND local-translation-tests "${translation_helper}")
     add_executable(subtitle-creation-tests SubtitleCreationTests.cpp)
@@ -150,9 +158,55 @@ if(BUILD_TESTING)
     add_executable(loudness-tests LoudnessTests.cpp Loudness.cpp Loudness.h)
     target_link_libraries(loudness-tests PRIVATE playback-store media-process)
     add_test(NAME loudness COMMAND loudness-tests)
+    # These include the code they test, to put a stand-in in place of its programs.
+    add_executable(slow-ffmpeg-tests SlowFfmpegTests.cpp ClipFormat.cpp)
+    target_link_libraries(slow-ffmpeg-tests PRIVATE playback-store media-process job-folder Qt6::Gui)
+    add_test(NAME slow-ffmpeg COMMAND slow-ffmpeg-tests)
+    add_executable(loudness-retry-tests LoudnessRetryTests.cpp)
+    target_link_libraries(loudness-retry-tests PRIVATE playback-store media-process)
+    add_test(NAME loudness-retry COMMAND loudness-retry-tests)
+    add_executable(slow-helper-tests SlowHelperTests.cpp TranslationCues.cpp)
+    target_link_libraries(slow-helper-tests PRIVATE transcription-models transcription-cues language-detector)
+    add_test(NAME slow-helper COMMAND slow-helper-tests)
+    add_executable(slow-thread-tests SlowThreadTests.cpp TVmaze.cpp TVmaze.h)
+    target_link_libraries(slow-thread-tests PRIVATE episode-audio playback-store media-process audio-thumbnail Qt6::Quick Qt6::Widgets Qt6::Concurrent Qt6::Network)
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(slow-thread-tests PRIVATE Qt6::DBus)
+    endif()
+    add_test(NAME slow-thread COMMAND slow-thread-tests)
     add_executable(sleep-timer-tests SleepTimerTests.cpp SleepTimer.cpp SleepTimer.h)
     target_link_libraries(sleep-timer-tests PRIVATE Qt6::Core)
     add_test(NAME sleep-timer COMMAND sleep-timer-tests)
+    add_executable(drive-question-tests DriveQuestionTests.cpp DriveQuestion.h)
+    target_link_libraries(drive-question-tests PRIVATE Qt6::Core media-process)
+    add_test(NAME drive-question COMMAND drive-question-tests)
+    if(NOT WIN32)
+        # smoke.sh loads it into Player.
+        add_library(drive-watch SHARED DriveWatch.c)
+        set_target_properties(drive-watch PROPERTIES PREFIX "")
+        target_link_libraries(drive-watch PRIVATE ${CMAKE_DL_LIBS})
+    endif()
+    add_executable(drive-stream-tests DriveStreamTests.cpp DriveStream.cpp DriveStream.h)
+    target_include_directories(drive-stream-tests PRIVATE "${MPV_INCLUDE_DIR}" "${AVFORMAT_INCLUDE_DIR}")
+    target_link_libraries(drive-stream-tests PRIVATE Qt6::Core media-process "${MPV_LIBRARY}" "${avformat_LIBRARY}")
+    foreach(part formats stuck files)
+        add_test(NAME drive-stream-${part} COMMAND drive-stream-tests ${part})
+    endforeach()
+    if(WIN32)
+        add_test(NAME drive-stream-reads COMMAND drive-stream-tests reads)
+    else()
+        # Tells every read apart, while Windows only counts them.
+        add_library(drive-reads SHARED DriveReads.c)
+        set_target_properties(drive-reads PROPERTIES PREFIX "")
+        target_link_libraries(drive-reads PRIVATE ${CMAKE_DL_LIBS})
+        add_test(NAME drive-stream-reads COMMAND drive-stream-tests reads "$<TARGET_FILE:drive-reads>")
+    endif()
+    add_executable(quitting-tests QuittingTests.cpp Quitting.h)
+    target_link_libraries(quitting-tests PRIVATE Qt6::Core media-process)
+    add_test(NAME quitting COMMAND quitting-tests)
+    add_executable(progress-comments-tests ProgressCommentsTests.cpp ProgressComments.cpp ProgressComments.h)
+    target_link_libraries(progress-comments-tests PRIVATE Qt6::Core media-process)
+    add_test(NAME progress-comments COMMAND progress-comments-tests)
     add_executable(single-instance-tests SingleInstanceTests.cpp SingleInstance.cpp SingleInstance.h)
     target_link_libraries(single-instance-tests PRIVATE Qt6::Network)
     add_test(NAME single-instance COMMAND single-instance-tests)
@@ -181,6 +235,12 @@ if(BUILD_TESTING)
     add_executable(media-extraction-tests MediaExtractionTests.cpp)
     target_link_libraries(media-extraction-tests PRIVATE Qt6::Core media-process)
     add_test(NAME media-extraction COMMAND media-extraction-tests)
+    add_executable(matroska-text-tests MatroskaTextTests.cpp)
+    target_link_libraries(matroska-text-tests PRIVATE episode-text)
+    add_test(NAME matroska-text COMMAND matroska-text-tests)
+    add_executable(line-search-tests LineSearchTests.cpp TVmaze.cpp TVmaze.h)
+    target_link_libraries(line-search-tests PRIVATE episode-text Qt6::Quick)
+    add_test(NAME line-search COMMAND line-search-tests)
     add_executable(waveform-buffer-tests WaveformBufferTests.cpp)
     target_link_libraries(waveform-buffer-tests PRIVATE Qt6::Core media-process)
     add_test(NAME waveform-buffer COMMAND waveform-buffer-tests)
@@ -251,32 +311,37 @@ if(BUILD_TESTING)
     qt_add_resources(menu-bar-tests strip PREFIX "/" FILES MenuStrip.qml)
     add_test(NAME menu-bar COMMAND menu-bar-tests)
     set_tests_properties(menu-bar PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    add_executable(quit-key-tests QuitKeyTests.cpp QuitKey.h)
+    target_link_libraries(quit-key-tests PRIVATE Qt6::Quick Qt6::Test)
+    qt_add_resources(quit-key-tests panels PREFIX "/" FILES QuitKey.qml PanelPopup.qml LeaveQuestion.qml CloseButton.qml IconButton.qml Glyph.qml SettingsButton.qml)
+    add_test(NAME quit-key COMMAND quit-key-tests)
+    set_tests_properties(quit-key PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
-add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h DelayedSettings.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
-    DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h
+add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h MediaFile.cpp MediaFile.h DriveQuestion.h DriveStream.cpp DriveStream.h DelayedSettings.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
+    DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h Quitting.h QuitKey.h
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h AudioDecoder.cpp AudioDecoder.h
     AudioEqualizer.cpp AudioEqualizer.h Crossfade.cpp Crossfade.h SleepTimer.cpp SleepTimer.h Loudness.cpp Loudness.h
-    SubtitleSync.cpp SubtitleSync.h SecondSubtitles.cpp SecondSubtitles.h TimingFix.cpp TimingFix.h SpeechEnergy.cpp SpeechEnergy.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
-    AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h
+    OpenSubtitles.cpp OpenSubtitles.h SubtitleSync.cpp SubtitleSync.h SecondSubtitles.cpp SecondSubtitles.h TimingFix.cpp TimingFix.h SpeechEnergy.cpp SpeechEnergy.h DriftDetect.cpp DriftDetect.h ClipExport.cpp ClipExport.h ClipRun.cpp ClipRun.h ClipFormat.cpp ClipFormat.h ClipWatch.cpp ClipWatch.h
+    AudioVisualizer.cpp AudioVisualizer.h AudioArtwork.cpp AudioPalette.cpp AudioPalette.h AudioSpectrum.cpp AudioSpectrum.h MediaExtraction.h MediaArtwork.h
     Segments.cpp Segments.h
     TVmaze.cpp TVmaze.h OnlineSubtitles.cpp OnlineSubtitles.h SubtitleStore.cpp SubtitleStore.h Profile.cpp Profile.h
     SubdlClient.cpp SubdlClient.h SubdlData.cpp SubdlData.h
-    FinderTracking.cpp FinderTracking.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h
+    FinderTracking.cpp FinderTracking.h ProgressComments.cpp ProgressComments.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h
     MediaTypes.h WindowsIntegration.cpp WindowsIntegration.h DefaultPlayer.cpp DefaultPlayer.h LinuxIntegration.cpp LinuxIntegration.h)
-target_link_libraries(player-qt PRIVATE player-updates local-transcription)
+target_link_libraries(player-qt PRIVATE player-updates local-transcription episode-text)
 add_dependencies(player-qt player-whisper translation-runtime)
 qt_add_resources(player-qt ui PREFIX "/" FILES Player.qml AudioPresentation.qml IconButton.qml CloseButton.qml Glyph.qml FeedbackCard.qml
     MiniPlayerControls.qml WindowGrip.qml PictureWheel.qml MenuStrip.qml OverlayPill.qml SleepWarning.qml
     update/stage-mac.sh update/relaunch-mac.sh update/windows.ps1 update/windows-msi.ps1 update/install-deb.sh update/install-appimage.sh
-    ClipDrawer.qml SubtitleSyncPanel.qml SyncDrawer.qml SyncAdjustments.qml DriftControls.qml WaveTimeline.qml WaveControls.qml SyncButton.qml CueRow.qml PanelPopup.qml
+    ClipDrawer.qml SubtitleSyncPanel.qml SyncDrawer.qml SyncAdjustments.qml DriftControls.qml WaveTimeline.qml WaveControls.qml SyncButton.qml CueRow.qml LineRow.qml HistoryLines.qml PanelPopup.qml
     Timeline.qml Tools.qml Episodes.qml PipHandles.qml History.qml Navigation.qml Preferences.qml Shortcuts.qml UpdatesPage.qml
-    OnDemand.qml KeyNames.qml PlaybackMenu.qml
+    OnDemand.qml KeyNames.qml PlaybackMenu.qml QuitKey.qml
     WhatsNew.qml RELEASES.md
     InterfaceStyle.qml ControllerRail.qml AppearancePage.qml ControllerPage.qml
     VideoPage.qml AudioPage.qml EqualizerPresets.qml EqualizerBands.qml EqualizerDialog.qml DefaultPlayerCard.qml CompletionChoice.qml TrackChoice.qml RestoreDefaults.qml
     SubtitlesPage.qml FinderPage.qml TVmazePage.qml OnlineSubtitlesPage.qml OnlineSubtitlesPanel.qml NoticeCard.qml
-    CreateSubtitles.qml SubtitleJobs.qml BatchVideos.qml PanelScroll.qml SubtitleResult.qml OfflineModels.qml ModelStorage.qml TranscriptionProgress.qml
+    CreateSubtitles.qml LeaveQuestion.qml SubtitleJobs.qml BatchVideos.qml PanelScroll.qml SubtitleResult.qml OfflineModels.qml ModelStorage.qml TranscriptionProgress.qml
     HistoryGlyph.qml EmptyHistory.qml HistoryDetails.qml HistoryFiles.qml HistoryUpdate.qml SettingsCard.qml SettingsText.qml SettingsButton.qml
     SettingsCheck.qml SettingsChoice.qml SettingsSegments.qml SettingsSlider.qml SettingsField.qml)
 target_include_directories(player-qt PRIVATE "${MPV_INCLUDE_DIR}" "${AVFORMAT_INCLUDE_DIR}")
@@ -355,6 +420,23 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     endif()
     install(TARGETS player-qt player-whisper player-audio-thumbnailer RUNTIME DESTINATION bin)
     install(PROGRAMS "${translation_helper}" DESTINATION bin)
+    if(PLAYER_GGML_VARIANTS)
+        # Both engines' libraries and their CPU variants, found through the helpers' RUNPATH.
+        set(engine_libraries)
+        foreach(library whisper whisper-ggml whisper-ggml-base llama translate-ggml translate-ggml-base)
+            list(APPEND engine_libraries
+                "${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_SHARED_LIBRARY_PREFIX}${library}${CMAKE_SHARED_LIBRARY_SUFFIX}")
+        endforeach()
+        # One level below lib/player, so CPack doesn't treat them as system libraries and add
+        # ldconfig scripts that the update rehearsal's isolated dpkg root can't run.
+        install(FILES ${engine_libraries} DESTINATION lib/player/engines)
+        install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/whisper-cpu" "${CMAKE_CURRENT_BINARY_DIR}/translate-cpu"
+            DESTINATION lib/player/engines)
+        # The translation helper is copied as a plain file, so swap its build paths, Qt's among
+        # them, for the package's own.
+        install(CODE [=[file(RPATH_SET FILE "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin/player-translate"
+            NEW_RPATH "$ORIGIN/../lib/player/engines")]=])
+    endif()
     # The in-app updater uses dpkg and cannot fetch a new font dependency.
     # Both Linux packages carry the regular face from the build host.
     set(cjk_font /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc)
@@ -447,11 +529,12 @@ endif()
 if(APPLE)
     target_link_libraries(player-qt PRIVATE "-framework Security" "-framework IOKit" "-framework CoreFoundation")
     set_target_properties(player-qt PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
-    set_source_files_properties(DesktopMediaMac.mm DefaultPlayerMac.mm macos/AppNap.mm macos/Dock.mm macos/FinderIcon.mm macos/MenuKeys.mm macos/MenuChecks.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    set(now_playing macos/NowPlaying.mm macos/MediaKeyPort.mm)
+    set_source_files_properties(DesktopMediaMac.mm ${now_playing} macos/MediaKeyLink.mm macos/MediaKeyHolder.mm macos/MediaKeyHelper.mm DefaultPlayerMac.mm macos/AppNap.mm macos/Dock.mm macos/FinderIcon.mm macos/MenuKeys.mm macos/MenuChecks.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_sources(player-qt PRIVATE DefaultPlayerMac.mm)
     target_link_libraries(player-qt PRIVATE "-framework UniformTypeIdentifiers")
     target_link_libraries(player-qt PRIVATE "-framework MediaPlayer" "-framework Foundation" "-framework AppKit")
-    target_sources(player-qt PRIVATE DesktopMediaMac.mm macos/AppNap.mm macos/Dock.mm macos/FinderIcon.mm macos/MenuKeys.mm macos/MenuChecks.mm FinderTags.cpp)
+    target_sources(player-qt PRIVATE DesktopMediaMac.mm ${now_playing} macos/MediaKeyLink.mm macos/AppNap.mm macos/Dock.mm macos/FinderIcon.mm macos/MenuKeys.mm macos/MenuChecks.mm FinderTags.cpp)
     set(finder_scripts "${CMAKE_CURRENT_SOURCE_DIR}/macos")
     qt_add_resources(player-qt finder PREFIX "/" BASE "${finder_scripts}" FILES "${finder_scripts}/FinderProgress.applescript")
     if(BUILD_TESTING)
@@ -471,6 +554,12 @@ if(APPLE)
         set_source_files_properties(macos/RemoteCommandsTests.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
         target_link_libraries(remote-commands-tests PRIVATE Qt6::Gui "-framework Foundation")
         add_test(NAME remote-commands COMMAND remote-commands-tests)
+        # Runs the helper's part without MediaPlayer, so nothing reaches macOS and no key arrives.
+        add_executable(media-key-tests macos/MediaKeyTests.mm macos/MediaKeyLink.mm macos/MediaKeyHolder.mm macos/MediaKeyPort.mm)
+        set_target_properties(media-key-tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
+        set_source_files_properties(macos/MediaKeyTests.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        target_link_libraries(media-key-tests PRIVATE media-process "-framework AppKit" "-framework ApplicationServices")
+        add_test(NAME media-key COMMAND media-key-tests)
         add_executable(dock-tests macos/DockTests.mm macos/Dock.mm)
         set_target_properties(dock-tests PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON)
         set_source_files_properties(macos/DockTests.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -503,6 +592,12 @@ if(APPLE)
             add_test(NAME thumbnails COMMAND thumbnail-tests)
         endif()
         add_dependencies(player-qt PlayerThumbnails)
+        # Keeps Player's place for the Play/Pause key while Player is closed. It's an app of its own to macOS.
+        add_executable(PlayerMediaKey MACOSX_BUNDLE macos/MediaKeyHelper.mm macos/MediaKeyHolder.mm ${now_playing})
+        set_target_properties(PlayerMediaKey PROPERTIES AUTOMOC OFF OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED ON
+            MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/macos/MediaKey.plist.in")
+        target_link_libraries(PlayerMediaKey PRIVATE "-framework ApplicationServices" "-framework Foundation" "-framework MediaPlayer")
+        add_dependencies(player-qt PlayerMediaKey)
         set(PLAYER_QT_MAC_LIBRARIES "/Applications/Player.app" CACHE PATH
             "Release of Player whose libraries the bundle uses when Homebrew's need a newer macOS than Player does")
         # macos/DeploymentTarget.cmake names one for every build directory, old or new, so only
@@ -518,13 +613,16 @@ if(APPLE)
             MACOSX_BUNDLE_BUNDLE_VERSION "1" MACOSX_BUNDLE_SHORT_VERSION_STRING "${PLAYER_QT_VERSION}")
         # Keep the helper in the build-tree app too. Relink when it changes
         # so incremental development builds never retain an older executable.
-        set_property(TARGET player-qt APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:player-whisper>" "${translation_helper}" "$<TARGET_FILE:PlayerThumbnails>")
+        set_property(TARGET player-qt APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:player-whisper>" "${translation_helper}" "$<TARGET_FILE:PlayerThumbnails>" "$<TARGET_FILE:PlayerMediaKey>")
         add_custom_command(TARGET player-qt POST_BUILD
             COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:player-whisper>"
                     "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/player-whisper"
             COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${translation_helper}"
-                    "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/player-translate" VERBATIM)
+                    "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/player-translate"
+            COMMAND "${CMAKE_COMMAND}" -E rm -rf "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/PlayerMediaKey.app"
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory "$<TARGET_BUNDLE_DIR:PlayerMediaKey>"
+                    "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/PlayerMediaKey.app" VERBATIM)
         # The linker leaves a bundle that loads Homebrew's libraries, so it would only open on
         # this Mac. Every build finishes it, and fails unless it opens on Player's minimum macOS.
         find_program(PLAYER_PYTHON NAMES python3 REQUIRED)
@@ -558,6 +656,11 @@ if(APPLE)
         get_filename_component(icon_name "${PLAYER_QT_ICON}" NAME)
         get_filename_component(dev_icon_name "${dev_icon}" NAME)
         set_target_properties(player-qt PROPERTIES MACOSX_BUNDLE_ICON_FILE "${dev_icon_name}")
+        # Control Center shows the helper's name and icon beside what's playing, so they're Player's.
+        add_custom_command(TARGET player-qt POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/PlayerMediaKey.app/Contents/Resources"
+            COMMAND "${CMAKE_COMMAND}" -E copy "${dev_icon}"
+                    "$<TARGET_BUNDLE_DIR:player-qt>/Contents/Helpers/PlayerMediaKey.app/Contents/Resources/Icon.icns" VERBATIM)
         if(BUILD_TESTING AND TARGET player-icon)
             add_executable(finder-icon-tests MACOSX_BUNDLE macos/FinderIconTests.mm macos/FinderIcon.mm AppIcon.cpp)
             set_target_properties(finder-icon-tests PROPERTIES OBJCXX_STANDARD 17

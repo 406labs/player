@@ -5,6 +5,7 @@
 #include <QVariantMap>
 #include "AudioEqualizer.h"
 #include "DelayedSettings.h"
+#include "DriveQuestion.h"
 
 class Playback;
 
@@ -26,6 +27,8 @@ class Preferences final : public QObject {
     Q_PROPERTY(bool rememberVolume MEMBER rememberVolume NOTIFY playbackChanged)
     Q_PROPERTY(bool previews MEMBER previews NOTIFY playbackChanged)
     Q_PROPERTY(bool rememberAspect MEMBER rememberAspect NOTIFY playbackChanged)
+    // The system's Play/Pause key continues the last video while Player shows History.
+    Q_PROPERTY(bool keyContinues MEMBER keyContinues NOTIFY playbackChanged)
     Q_PROPERTY(QString screenshotFolder READ screenshotFolder WRITE setScreenshotFolder NOTIFY screenshotFolderChanged)
     Q_PROPERTY(bool customScreenshotFolder READ customScreenshotFolder NOTIFY screenshotFolderChanged)
     // Where clips exported straight from the menu go.
@@ -55,7 +58,7 @@ public:
     Q_INVOKABLE void restoreAudio();
     Q_INVOKABLE void restoreSubtitles();
     Q_INVOKABLE void chooseScreenshotFolder();
-    QString screenshotFolder() const;
+    QString screenshotFolder();
     bool customScreenshotFolder() const { return !screenshotOverride.isEmpty(); }
     void setScreenshotFolder(const QString &folder);
     Q_INVOKABLE void chooseClipFolder();
@@ -96,7 +99,10 @@ private:
     Playback &player;
     DelayedSettings settings;
     QString screenshotOverride, clipOverride;
-    bool rememberVolume, previews, rememberAudioChoice, rememberSubtitleChoice, rememberAspect;
+    // Where screenshots go unless a folder is chosen, as far as Player knows.
+    QString usualScreenshots = QDir::toNativeSeparators(QDir::homePath());
+    DriveQuestion looking;
+    bool rememberVolume, previews, rememberAudioChoice, rememberSubtitleChoice, rememberAspect, keyContinues;
     bool evenLoudness = false;
     QString audioView, audioColors, audioIntensity;
     int crossfade = 0;

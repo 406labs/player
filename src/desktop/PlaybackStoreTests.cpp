@@ -71,6 +71,16 @@ int main(int argc, char **argv) {
         track.path = srt;
         playing.rememberGenerated(track);
         CHECK(playing.subtitleKey == "off");
+        // A track whose copy is gone uses the cache, unless another copy was saved while the drive was asked about it.
+        track.path = copy;
+        playing.rememberGenerated(track);
+        const auto asked = track;
+        track.path = dir.filePath("anew.srt");
+        playing.rememberGenerated(track);
+        playing.useCache(asked);
+        CHECK(playing.generatedSubtitles().value(track.id).path == track.path && playing.externalSubtitles == QStringList{track.path});
+        playing.useCache(track);
+        CHECK(playing.generatedSubtitles().value(track.id).path == srt && playing.externalSubtitles == QStringList{srt});
         QSettings().clear();
     }
     CHECK(!PlaybackStore::canRoundTrip("{"));
@@ -88,6 +98,34 @@ int main(int argc, char **argv) {
     CHECK(record.resumePosition() == 1);
     record.updateProgress(95, 100);
     CHECK(record.watched() && record.resumePosition() == 0);
+
+    // Whole files: the time a song's last sound leaves mpv at 4x, a picture that stops 11 s before the stated length
+    // of an episode, and lengths that are unknown or too short.
+    CHECK(!endedEarly(28.8, 30) && !endedEarly(1391, 1402) && !endedEarly(12, 0) && !endedEarly(31, 30));
+    CHECK(!endedEarly(std::numeric_limits<double>::quiet_NaN(), 100) && !endedEarly(12, std::numeric_limits<double>::quiet_NaN()));
+    // At least 5 seconds and 2% are missing. What ends early never counts as watched, and continues where it ended.
+    CHECK(!endedEarly(29, 34) && endedEarly(28.9, 34) && !endedEarly(7056, 7200) && endedEarly(7055, 7200) && endedEarly(13.5, 34));
+    for (const double length : {6., 34., 1402., 7200.}) {
+        const double furthest = length - std::max(5., length * .02) - .01;
+        record.updateProgress(furthest, length);
+        CHECK(endedEarly(furthest, length) && !record.watched() && (furthest < 1 || record.resumePosition() == furthest));
+        CHECK(earliestEnd(length) > furthest && !endedEarly(earliestEnd(length), length));
+    }
+
+    // Who speaks what in a transcript, and what it's called.
+    GeneratedSubtitle spoken;
+    spoken.language = "en";
+    CHECK(spoken.title() == "English · Transcribed" && spoken.languages() == QStringList{"en"} && spoken.languageAt(0, 1000) == "en");
+    spoken.parts = {{1000, 3000, "es"}, {3000, 4000, "ja"}, {9000, 9500, "es"}};
+    CHECK(spoken.languages() == QStringList({"en", "es", "ja"}) && spoken.languageAt(1000, 3000) == "es" && spoken.languageAt(4000, 9000) == "en");
+    CHECK(spoken.languageAt(400, 1500) == "en" && spoken.languageAt(600, 1500) == "es" && spoken.languageAt(2500, 3900) == "ja");
+    CHECK(spoken.title() == "English · Transcribed");
+    spoken.others = {"es"};
+    CHECK(spoken.title() == "English and Spanish · Transcribed");
+    spoken.others = {"ja", "es"};
+    spoken.enhanced = true;
+    CHECK(spoken.title() == "English, Japanese and Spanish · Transcribed with extra pass");
+    CHECK(GeneratedSubtitle::unpack({}).isEmpty() && GeneratedSubtitle::unpack(GeneratedSubtitle::pack(spoken.parts)).size() == 3);
 
     const auto media = dir.filePath("Episode.mkv");
     const auto other = dir.filePath("Other.mkv");

@@ -55,9 +55,12 @@ quint64 SpeechEnergy::listen(const QString &media, const QVariantMap &track, dou
     connect(process, &MediaProcess::finished, this, [this, key](int code, QProcess::ExitStatus status) {
         finish(key, code == 0 && status == QProcess::NormalExit);
     });
-    QTimer::singleShot(300000, process, [process] { if (process->state() != QProcess::NotRunning) process->kill(); });
+    auto *limit = new QTimer(process);
+    limit->setSingleShot(true);
+    connect(limit, &QTimer::timeout, this, [this, key] { finish(key, false); });
+    limit->start(300000);
     ++started;
-    process->start("ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} +
+    start(process, "ffmpeg", QStringList{"-nostdin", "-v", "error", "-threads", "1", "-protocol_whitelist", "file,pipe"} +
         timedAudio(args, at, DriftDetect::sampleRate, 0, 0,
                    "highpass=f=300,lowpass=f=3400," + sumAndDifference(DriftDetect::sampleRate), 2) +
         QStringList{"pipe:1"});
@@ -69,9 +72,8 @@ void SpeechEnergy::finish(const QString &key, bool ok) {
     if (it == running.end()) return;
     auto pass = std::move(*it);
     running.erase(it);
-    pass.process->disconnect();
-    pass.process->deleteLater();
     pass.energy->feed(pass.process->readAllStandardOutput());
+    MediaExtraction::stop(pass.process);
     const auto decibels = pass.energy->decibels();
     ok = ok && decibels.size() >= int(120 / DriftDetect::frameSeconds);
     if (ok) {

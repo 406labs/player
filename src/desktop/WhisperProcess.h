@@ -1,20 +1,7 @@
 #pragma once
-#include "MediaProcess.h"
+#include "MediaExtraction.h"
 #include "ProcessPriority.h"
 #include "WhisperProtocol.h"
-
-namespace WhisperProtocol {
-// Stage files can be removed only after their last reader has exited.
-inline void reap(MediaProcess *process, QObject *receiver) {
-    if (!process) return;
-    process->disconnect(receiver);
-    if (process->state() != QProcess::NotRunning) {
-        process->kill();
-        process->waitForFinished(-1);
-    }
-    process->deleteLater();
-}
-}
 
 // A fresh pipe and parser per invocation. A final event is provisional until
 // the process has exited normally and the whole stream has been checked.
@@ -35,12 +22,14 @@ public:
         });
     }
     void run(const QString &path, const QJsonObject &request) {
-        start(path, QStringList{}, QIODevice::ReadWrite);
-        if (state() == QProcess::NotRunning) return;
-        // It starts working once it has read what to do. A video may be playing meanwhile.
-        ProcessPriority::lower(processId());
-        write(QJsonDocument(request).toJson(QJsonDocument::Compact));
-        closeWriteChannel();
+        MediaExtraction::whenRoom(this, request["model"].toString(), [this, path, request] {
+            start(path, QStringList{}, QIODevice::ReadWrite);
+            if (state() == QProcess::NotRunning) return;
+            // It starts working once it has read what to do. A video may be playing meanwhile.
+            ProcessPriority::lower(processId());
+            write(QJsonDocument(request).toJson(QJsonDocument::Compact));
+            closeWriteChannel();
+        });
     }
     WhisperProtocol::Reader events;
 signals:

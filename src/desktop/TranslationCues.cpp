@@ -44,7 +44,7 @@ bool TranslationCues::read(const QByteArray &source) {
     for (const auto &cue : parsed) {
         const auto parts = dialogue(cue.text);
         if (parts.first().isEmpty()) continue;
-        cues.append({cue.start, cue.end, {}});
+        cues.append(cue);
         rows.append(QJsonArray::fromStringList(parts));
     }
     return !cues.isEmpty() && cues.size() <= 50000;
@@ -66,13 +66,12 @@ QByteArray TranslationCues::render(const QByteArray &reply, const QString &targe
     if (!reply.isValidUtf8()) return {};
     const auto translated = QJsonDocument::fromJson(reply).array();
     if (translated.size() != cues.size() - kept.count(true)) return {};
-    QJsonArray results;
-    for (qsizetype i = 0, next = 0; i < rows.size(); ++i) results.append(kept.value(i) ? rows[i] : translated[next++]);
     auto output = cues;
     static const QRegularExpression invalid(R"([\x00-\x1f\x{fffd}]|-->|<[^>]+>|\{\\)");
     static const QRegularExpression marker(R"(^[-–—]\s+)");
-    for (qsizetype i = 0; i < results.size(); ++i) {
-        const auto parts = results[i].toArray();
+    for (qsizetype i = 0, next = 0; i < rows.size(); ++i) {
+        if (kept.value(i)) continue;
+        const auto parts = translated[next++].toArray();
         if (parts.size() != rows[i].toArray().size()) return {};
         QStringList lines;
         for (const auto &part : parts) {

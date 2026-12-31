@@ -8,10 +8,11 @@
 // Feeds Whisper's decoder a text it didn't choose and reads what it expects next.
 class WhisperListener final : public TranscriptionCues::Listener {
 public:
-    WhisperListener(whisper_context *context, const std::vector<float> &audio, const QByteArray &language,
-                    double margin)
-        : context(context), audio(audio), language(whisper_lang_id(language.constData())), threshold(margin),
+    WhisperListener(whisper_context *context, const std::vector<float> &audio, double margin)
+        : context(context), audio(audio), threshold(margin),
           state(whisper_init_state(context), whisper_free_state) {}
+
+    void setLanguage(const QByteArray &code) { language = whisper_lang_id(code.constData()); }
 
     bool open(int start, int end) override {
         const auto from = std::min(size_t(std::max(0, start)) * 16, audio.size());
@@ -58,7 +59,7 @@ private:
 
     whisper_context *context;
     const std::vector<float> &audio;
-    int language;
+    int language = 0;
     const double threshold;
     std::unique_ptr<whisper_state, decltype(&whisper_free_state)> state;
     int past = 0;

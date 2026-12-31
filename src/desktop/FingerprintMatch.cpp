@@ -43,6 +43,27 @@ bool sameRecording(const Words &a, const Words &b) {
     return false;
 }
 
+bool sameThroughout(const Words &a, const Words &b) {
+    if (qMin(a.size(), b.size()) <= 180) return false;
+    constexpr int parts = 10, enough = 8;
+    const auto &longer = a.size() < b.size() ? b : a, &other = a.size() < b.size() ? a : b;
+    const quint32 *x = longer.constData(), *y = other.constData();
+    const int size = int(longer.size());
+    for (int offset = -96; offset <= 96; ++offset) {
+        int without = 0;
+        for (int part = 0; part < parts && without <= parts-enough; ++part) {
+            const int first = size*part/parts, last = size*(part+1)/parts;
+            const int from = qMax(qMax(first, offset), 1), to = qMin(last, int(other.size())+offset);
+            int close = 0;
+            // Without branches, so compilers turn it into vector code.
+            for (int i = from; i < to; ++i) close += int(qPopulationCount(x[i] ^ y[i-offset]) <= 8) & int(x[i] != x[i-1]);
+            without += close < .04*(last-first);
+        }
+        if (without <= parts-enough) return true;
+    }
+    return false;
+}
+
 static QList<int> offsets(const Words &a, const Words &b, int limit) {
     QHash<unsigned, QList<int>> index;
     for (int j = 0; j < b.size(); ++j)

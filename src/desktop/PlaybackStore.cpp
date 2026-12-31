@@ -14,6 +14,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStorageInfo>
+#include <QStringDecoder>
 #include <QTemporaryFile>
 #include <algorithm>
 #include <cmath>
@@ -221,6 +222,14 @@ int watchPercent(double seconds, double length) {
 }
 }
 
+double earliestEnd(double length) {
+    return length - std::max(5., length * .02);
+}
+
+bool endedEarly(double seconds, double length) {
+    return seconds < earliestEnd(length);
+}
+
 int PlaybackRecord::percent() const {
     return watchPercent(position, duration);
 }
@@ -284,7 +293,8 @@ bool SubtitleTiming::isSrtSidecar(const QVariantMap &track) {
     return codec == "subrip" || codec == "srt";
 }
 
-static QString decodeSrt(const QByteArray &source) {
+QString SubtitleTiming::decoded(const QByteArray &source) {
+    if (source.startsWith("\xFF\xFE") || source.startsWith("\xFE\xFF")) return QStringDecoder(QStringDecoder::Utf16).decode(source);
     if (source.isValidUtf8()) return QString::fromUtf8(source);
     // Match the Mac player's Windows-1252 fallback even on Qt builds without ICU.
     // Only bytes 0x80–0x9F differ from Latin-1. Preserve unassigned bytes.
@@ -303,7 +313,7 @@ QList<SubtitleCue> SubtitleTiming::parseSrt(const QByteArray &source) {
     static const QRegularExpression separator(R"(\n[ \t]*\n+)");
     static const QRegularExpression pattern(
         R"((?:^|\n)[ \t]*(?:(\d{1,5}):)?([0-5]?\d):([0-5]?\d)(?:[.,](\d+))?[ \t]*-->[ \t]*(?:(\d{1,5}):)?([0-5]?\d):([0-5]?\d)(?:[.,](\d+))?[^\n]*\n)");
-    const auto blocks = decodeSrt(source).replace("\r\n", "\n").replace('\r', '\n').split(separator, Qt::SkipEmptyParts);
+    const auto blocks = decoded(source).replace("\r\n", "\n").replace('\r', '\n').split(separator, Qt::SkipEmptyParts);
     QList<SubtitleCue> cues;
     for (const auto &block : blocks) {
         const auto m = pattern.match(block);
@@ -461,6 +471,14 @@ SubtitleTiming PlaybackRecord::subtitleTiming(const QString &key) const {
     return timing;
 }
 
+SubtitleTiming PlaybackRecord::embeddedTiming(int stream) const {
+    const auto tracks = data.value("syncByTrack").toObject();
+    const auto name = QString("embedded:%1:").arg(stream);
+    for (auto it = tracks.begin(); it != tracks.end(); ++it)
+        if (it.key().startsWith(name)) return subtitleTiming(it.key());
+    return {};
+}
+
 void PlaybackRecord::setSubtitleTiming(const QString &key, const SubtitleTiming &value) {
     if (key.isEmpty() || key == "off" || !std::isfinite(value.offset) ||
         !std::isfinite(value.rate) || value.rate < .1 || value.rate > 10) return;
@@ -518,12 +536,58 @@ QString GeneratedSubtitle::writeCopy(const QString &folder, const QString &media
     return {};
 }
 
+std::optional<GeneratedSubtitle> GeneratedSubtitle::copyTo(const QString &folder, const QString &media) const {
+    const auto bytes = read(cache);
+    if (bytes.isEmpty() || !current(media)) return {};
+    auto copy = *this;
+    copy.path = folder.isEmpty() ? QString() : writeCopy(folder, media, bytes);
+    return copy;
+}
+
+QStringList GeneratedSubtitle::languages() const {
+    QStringList result;
+    for (const auto &part : parts) if (!result.contains(part.language)) result << part.language;
+    result.sort();
+    return QStringList{language} + result;
+}
+
+QString GeneratedSubtitle::languageAt(int start, int end) const {
+    QMap<QString, int> spoken{{language, end - start}};
+    for (const auto &part : parts) {
+        const int shared = std::max(0, std::min(end, part.end) - std::max(start, part.start));
+        spoken[part.language] += shared;
+        spoken[language] -= shared;
+    }
+    auto most = spoken.constFind(language);
+    for (auto it = spoken.constBegin(); it != spoken.constEnd(); ++it) if (it.value() > most.value()) most = it;
+    return most.key();
+}
+
+QJsonArray GeneratedSubtitle::pack(const QList<Part> &parts) {
+    QJsonArray result;
+    for (const auto &part : parts) result.append(QJsonArray{part.start, part.end, part.language});
+    return result;
+}
+
+QList<GeneratedSubtitle::Part> GeneratedSubtitle::unpack(const QJsonArray &parts) {
+    QList<Part> result;
+    for (const auto &entry : parts) {
+        const auto fields = entry.toArray();
+        const Part part{fields.at(0).toInt(-1), fields.at(1).toInt(), fields.at(2).toString()};
+        if (part.start >= 0 && part.end > part.start && TranscriptionLanguage::codes().contains(part.language)) result << part;
+    }
+    return result;
+}
+
 QString GeneratedSubtitle::title() const {
     using TranscriptionLanguage::name;
     const auto tr = [](const char *text) { return QCoreApplication::translate("GeneratedSubtitle", text); };
     if (translatedFrom == "auto") return tr("%1 · Translated").arg(name(language));
-    if (!translatedFrom.isEmpty()) return tr("%1 · Translated from %2").arg(name(language), name(translatedFrom));
-    return (enhanced ? tr("%1 · Transcribed with extra pass") : tr("%1 · Transcribed")).arg(name(language));
+    auto spoken = name(translatedFrom.isEmpty() ? language : translatedFrom);
+    for (int i = 0; i < others.size(); ++i)
+        spoken = (i + 1 == others.size() ? tr("%1 and %2") : tr("%1, %2")).arg(spoken, name(others[i]));
+    if (!translatedFrom.isEmpty()) return tr("%1 · Translated from %2").arg(name(language), spoken);
+    return (enhanced ? tr("%1 · Transcribed with extra pass") : tr("%1 · Transcribed")).arg(spoken);
 }
 
 QString GeneratedSubtitle::fingerprint(const QString &video, const QString &externalAudio) {
@@ -559,6 +623,8 @@ QMap<QString, GeneratedSubtitle> PlaybackRecord::generatedSubtitles() const {
         entry.externalAudio = fields.value("audio").toString();
         entry.detection = fields.value("detection").toString();
         entry.language = fields.value("language").toString();
+        entry.others = fields.value("others").toVariant().toStringList();
+        entry.parts = GeneratedSubtitle::unpack(fields.value("parts").toArray());
         entry.translatedFrom = fields.value("translatedFrom").toString();
         entry.path = fields.value("path").toString();
         entry.cache = fields.value("cache").toString();
@@ -589,8 +655,17 @@ void PlaybackRecord::rememberGenerated(const GeneratedSubtitle &track) {
     entries.insert(track.id, QJsonObject{{"path", track.path}, {"cache", track.cache},
         {"sha", QString::fromLatin1(track.sha.toHex())}, {"source", track.source}, {"audio", track.externalAudio},
         {"translatedFrom", track.translatedFrom}, {"detection", track.detection},
-        {"language", track.language}, {"enhanced", track.enhanced}, {"warning", track.warning}});
+        {"language", track.language}, {"others", QJsonArray::fromStringList(track.others)},
+        {"parts", GeneratedSubtitle::pack(track.parts)},
+        {"enhanced", track.enhanced}, {"warning", track.warning}});
     data.insert("generatedSubtitles", entries);
+}
+
+void PlaybackRecord::useCache(const GeneratedSubtitle &track) {
+    auto now = generatedSubtitles().value(track.id);
+    if (now.path != track.path || now.sha != track.sha) return;
+    now.path = now.cache;
+    rememberGenerated(now);
 }
 
 QString PlaybackStore::trackKey(bool audio, int id, int ffIndex, const QString &codec,
@@ -626,6 +701,16 @@ PlaybackRecord PlaybackStore::load(const QString &file) const {
     }
     populate(record, data);
     return record;
+}
+
+PlaybackRecord PlaybackStore::latest(const PlaybackRecord &record) const {
+    const auto data = decode(QSettings().value(record.storageKey).toByteArray());
+    if (data.isEmpty()) return record;
+    PlaybackRecord saved;
+    saved.loadedPath = record.loadedPath;
+    saved.storageKey = record.storageKey;
+    populate(saved, data);
+    return saved;
 }
 
 void PlaybackStore::populate(PlaybackRecord &record, const QJsonObject &data) {

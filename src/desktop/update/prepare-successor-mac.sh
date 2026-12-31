@@ -16,6 +16,7 @@ mv "$app/Contents/MacOS/Player Dev" "$app/Contents/MacOS/Player"
 python3 - "$app/Contents" "$here/macos/PlayerIdentity.plist" <<'PY'
 from pathlib import Path
 import plistlib
+import shutil
 import sys
 
 contents = Path(sys.argv[1])
@@ -35,6 +36,12 @@ extension = contents / "PlugIns/PlayerThumbnails.appex/Contents/Info.plist"
 provider = plistlib.loads(extension.read_bytes())
 provider["CFBundleIdentifier"] = info["CFBundleIdentifier"] + ".thumbnails"
 extension.write_bytes(plistlib.dumps(provider))
+helper = contents / "Helpers/PlayerMediaKey.app/Contents"
+key = plistlib.loads((helper / "Info.plist").read_bytes())
+key["CFBundleIdentifier"] = info["CFBundleIdentifier"] + ".media-key"
+key["CFBundleName"] = info["CFBundleName"]
+(helper / "Info.plist").write_bytes(plistlib.dumps(key))
+shutil.copyfile(contents / "Resources" / info["CFBundleIconFile"], helper / "Resources/Icon.icns")
 PY
 python3 "$here/check-macos.py" "$app"
 bash "$here/sign-macos.sh" "$app"
@@ -52,6 +59,11 @@ PATH=/usr/bin:/bin "$installed/Contents/Helpers/player-translate" --version
 # Nothing of the development bundle may reach a release: its name, marker or badged icon.
 value() { /usr/libexec/PlistBuddy -c "Print :$1" "$installed/Contents/Info.plist"; }
 [[ $(value CFBundleName) == Player && $(value CFBundleExecutable) == Player && $(value CFBundleIdentifier) == com.406labs.player ]]
+# macOS tells Player's helper from Player Dev's by this name, and Control Center shows the other one.
+key="$installed/Contents/Helpers/PlayerMediaKey.app/Contents"
+[[ $(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$key/Info.plist") == com.406labs.player.media-key ]]
+[[ $(/usr/libexec/PlistBuddy -c "Print :CFBundleName" "$key/Info.plist") == Player ]]
+cmp "$installed/Contents/Resources/Player.icns" "$key/Resources/Icon.icns"
 if value PlayerDevBuild >/dev/null 2>&1; then echo "Player.app is marked as a development build." >&2; exit 1; fi
 # The clean icon the build generated is the only one left, and the one Finder shows.
 resources="$installed/Contents/Resources"

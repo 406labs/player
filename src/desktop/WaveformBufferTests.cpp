@@ -1,7 +1,10 @@
 #include "MediaExtraction.h"
 #include "WaveformBuffer.h"
 #include <QDebug>
+#include <functional>
 #include <QElapsedTimer>
+#include <QPointer>
+#include <QTimer>
 
 #define CHECK(test) do { if (!(test)) { qCritical("Failure at %d: %s", __LINE__, #test); return 1; } } while (0)
 
@@ -57,6 +60,37 @@ Read stream(const QStringList &args, int idleMs) {
     MediaExtraction::stop(slot);
     return result;
 }
+
+void wait(const std::function<bool()> &until, int ms) {
+    QElapsedTimer clock;
+    clock.start();
+    while (!until() && clock.elapsed() < ms) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+}
+
+// Stops a read, with a newer one starting in its place or not, and then lets its idle limit
+// run out, as when its process takes longer to end than that limit on a drive that no longer
+// answers. Returns how often the stopped read reported back, and what the newer one read.
+std::pair<int, Read> stopped(bool newer) {
+    QObject owner;
+    MediaProcess *slot = nullptr;
+    int calls = 0;
+    const QStringList slow{"-re", "-f", "lavfi", "-i", "aevalsrc=0.5:s=8000:d=60", "-flush_packets", "1", "-f", "s16le", "pipe:1"};
+    MediaExtraction::stream(&owner, slot, slow, [&](const QByteArray &) { ++calls; }, [&](MediaExtraction::Outcome) { ++calls; }, 20000);
+    const QPointer<MediaProcess> old = slot;
+    Read result;
+    bool done = false;
+    if (newer)
+        MediaExtraction::stream(&owner, slot, QStringList{"-f", "lavfi", "-i", "aevalsrc=0.5:s=8000:d=1", "-f", "s16le", "pipe:1"},
+            [&](const QByteArray &data) { result.data += data; ++result.parts; },
+            [&](MediaExtraction::Outcome outcome) { result.outcome = outcome; result.released = !slot; done = true; }, 20000);
+    else MediaExtraction::stop(slot);
+    // The killed process hasn't ended yet, and its idle limit runs out first.
+    if (old)
+        for (auto *timer : old->findChildren<QTimer *>()) QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection);
+    wait([&] { return newer ? done : !old; }, 20000);
+    MediaExtraction::stop(slot);
+    return {calls, result};
+}
 }
 
 int main(int argc, char **argv) {
@@ -98,5 +132,10 @@ int main(int argc, char **argv) {
     CHECK(stuck.outcome == Outcome::TimedOut && stuck.released && stuck.data.size() >= 8000 && stuck.data.size() < 32000);
     const auto missing = stream({"-i", "missing file", "-f", "s16le", "pipe:1"}, 5000);
     CHECK(missing.outcome == Outcome::Failed && missing.released && missing.data.isEmpty());
+    // A stopped read never reports back, even if its idle limit runs out before its process ends.
+    const auto [alone, nothing] = stopped(false);
+    CHECK(alone == 0);
+    const auto [replaced, newer] = stopped(true);
+    CHECK(replaced == 0 && newer.outcome == Outcome::Finished && newer.released && newer.data.size() == 16000);
     return 0;
 }

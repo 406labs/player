@@ -118,6 +118,7 @@ private:
     // The video being read, or -1.
     qsizetype next = -1;
     MediaProcess *probe = nullptr;
+    DriveQuestion asking;
     bool queued = false;
     void read();
     void later();

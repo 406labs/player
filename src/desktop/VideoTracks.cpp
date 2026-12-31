@@ -91,17 +91,21 @@ VideoTracks VideoTracks::parse(const QByteArray &probe, const QString &video, co
             {"selected", false}});
     }
     if (!found.hasVideo) return found;
-    for (const auto &file : beside(video)) found.add(file, video, record);
-    const auto generated = record.generatedSubtitles();
-    for (const auto &file : record.externalSubtitles) {
-        const auto made = std::find_if(generated.begin(), generated.end(), [&](const auto &track) { return track.path == file; });
-        if (QFileInfo(file).isFile() && (made == generated.end() || (made->current(video) && !made->read(file).isEmpty())))
-            found.add(file, video, record);
-    }
+    found.addOutside(video, record);
     const int audio = TrackPreferences::preferred(true, found.audio, record.audioKey);
     select(found.audio, audio > 0 ? audio : byDefault(found.audio));
     select(found.subtitles, TrackPreferences::preferred(false, found.subtitles, record.subtitleKey));
     return found;
+}
+
+void VideoTracks::addOutside(const QString &video, const PlaybackRecord &record) {
+    for (const auto &file : beside(video)) add(file, video, record);
+    const auto generated = record.generatedSubtitles();
+    for (const auto &file : record.externalSubtitles) {
+        const auto made = std::find_if(generated.begin(), generated.end(), [&](const auto &track) { return track.path == file; });
+        if (QFileInfo(file).isFile() && (made == generated.end() || (made->current(video) && !made->read(file).isEmpty())))
+            add(file, video, record);
+    }
 }
 
 QStringList VideoTracks::beside(const QString &video) {
@@ -132,6 +136,7 @@ void VideoTracks::add(const QString &subtitle, const QString &video, const Playb
         if (QFileInfo(made.path) != QFileInfo(subtitle)) continue;
         fields = {{"title", made.title()}, {"lang", made.language}, {"generated", true}};
         if (!made.translatedFrom.isEmpty()) fields["translationId"] = made.id;
+        if (!made.parts.isEmpty()) fields["mixed"] = true;
         break;
     }
     const auto title = fields["title"].toString();
@@ -148,7 +153,12 @@ void VideoTracks::add(const QString &subtitle, const QString &video, const Playb
     subtitles.append(fields);
 }
 
-void VideoTracks::read(QObject *owner, MediaProcess *&slot, const QString &video, const PlaybackRecord &record, Done done) {
-    MediaExtraction::run(owner, slot, "ffprobe", probeArguments(video),
-                         [video, record, done](const QByteArray &probe) { done(parse(probe, video, record)); });
+bool VideoTracks::has(const QString &subtitle) const {
+    return std::any_of(subtitles.cbegin(), subtitles.cend(), [&](const QVariant &entry) { return samePath(entry.toMap()["external"].toString(), subtitle); });
+}
+
+void VideoTracks::read(QObject *owner, MediaProcess *&slot, DriveQuestion &asking, const QString &video, const PlaybackRecord &record, Done done) {
+    MediaExtraction::run(owner, slot, "ffprobe", probeArguments(video), [&asking, video, record, done](const QByteArray &probe) {
+        asking.ask([probe, video, record] { return parse(probe, video, record); }, done);
+    });
 }

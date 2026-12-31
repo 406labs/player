@@ -18,6 +18,7 @@ public:
     }
     void synchronize(QQuickFramebufferObject *item) override {
         surface = static_cast<VideoSurface *>(item);
+        hidden = player->pictureHidden;
         if (hasMedia == surface->hasMedia()) return;
         hasMedia = !hasMedia;
         if (!hasMedia) pixels = {};
@@ -53,7 +54,8 @@ public:
             mpv_render_context_render(context, params);
         }
         // mpv may still have the closed file's last frame, which would fill the whole item with one color.
-        if (!context || !hasMedia) {
+        // A hidden picture is drawn above all the same, since mpv waits for that.
+        if (!context || !hasMedia || hidden) {
             fbo->bind();
             auto *gl = QOpenGLContext::currentContext()->functions();
             gl->glClearColor(0, 0, 0, 1);
@@ -133,7 +135,7 @@ private:
     Playback *player;
     VideoSurface *surface = nullptr;
     VideoSurface::Counters *counters;
-    bool hasMedia = false;
+    bool hasMedia = false, hidden = false;
     mpv_render_context *context = nullptr;
     bool attempted = false, softwareSurface = false;
     QByteArray pixels;

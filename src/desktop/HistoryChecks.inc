@@ -141,11 +141,26 @@
                     cancel->x() >= remove->x()+remove->width()+16 && reveal->x() >= cancel->x()+cancel->width()+8 &&
                     root.findChild<QObject *>("historyOptions")->property("opened").toBool();
             })) return false;
+            const auto outlined = [&] {
+                for (auto *button : {remove, cancel, reveal}) {
+                    auto *box = button->property("background").value<QQuickItem *>();
+                    auto *border = box ? box->property("border").value<QObject *>() : nullptr;
+                    if (!border || border->property("color") != style->property("track")) return false;
+                }
+                return true;
+            };
+            if (!until("file actions beside each other all have the outline", outlined)) return false;
             if (!output.isEmpty()) capture().save(output + ".options.png");
+            window.resize(320, 480);
+            if (!until("file actions below each other all have the outline", [&] {
+                return remove->y() < cancel->y() && cancel->y() < reveal->y() && outlined();
+            })) return false;
+            if (!output.isEmpty()) capture().save(output + ".options-narrow.png");
             click(cancel,.5);
             if (!until("Cancel closes file actions without removing history", [&] {
                 return !item("historyHome")->property("modalOpen").toBool() && history.groups().size()==1;
             })) return false;
+            window.resize(1120, 740);
             const auto beforeFile = savedHistory();
             if (!QMetaObject::invokeMethod(item("historyHome"), "showOptions", Q_ARG(QVariant, QVariant(entry)))) return false;
             if (!until("file actions reopen", [&] {
@@ -191,7 +206,7 @@
             const auto mediaDir = QFileInfo(originalFile).dir();
             for (const auto &file : {originalFile, mediaDir.filePath("Season 2/Episode 1.mkv"),
                                      mediaDir.filePath("Music/Scene.mkv")}) {
-                history.opened(file, 12, 0, {}, false, {}, {});
+                history.opened(file, 12, 0, {}, false, {}, {}, {});
                 history.updateProgress(file, 3, 12);
             }
             history.refresh();
@@ -293,7 +308,7 @@
                 return [root] { return root.isEmpty() ? QList<Volume>{} : QList<Volume>{{root, "Series-4TB", "smoke:series"}}; };
             };
             history.setVolumes(mountedAt(drive));
-            history.opened(episode, 12, 0, {}, false, {}, {});
+            history.opened(episode, 12, 0, {}, false, {}, {}, mountedAt(drive)().first());
             history.updateProgress(episode, 6, 12);
             history.refresh();
             const auto onlyCard = [&] { return history.groups().size() == 1 ? history.groups().first().toMap() : QVariantMap{}; };
@@ -318,6 +333,13 @@
                     && locate && locate->isVisible() && !locate->property("primary").toBool()
                     && resume && !resume->isVisible() && still && still->isVisible();
             })) return false;
+            const auto locateLook = [&] {
+                auto *locate = cardChild("locateFolder");
+                auto *box = locate ? locate->property("background").value<QQuickItem *>() : nullptr;
+                return box ? QVariantList{locate->size(), locate->property("foreground"), box->property("color"),
+                                          QQmlProperty::read(box, "border.color")} : QVariantList{};
+            };
+            const auto unpluggedLook = locateLook();
             if (!output.isEmpty()) capture().save(output + ".history-unplugged.png");
             {
                 std::unique_ptr<QQuickImageResponse> response;
@@ -416,20 +438,23 @@
             const auto renamed = again + "/Show/S3";
             if (!QDir().rename(again + "/Show/Season 3", renamed)) return false;
             history.refresh();
-            if (!until("a moved folder offers Locate Folder", [&] {
+            if (!until("a moved folder offers the same Locate Folder button as an unplugged drive", [&] {
                 auto *locate = cardChild("locateFolder");
-                return onlyCard()["place"] == "missing" && locate && locate->isVisible() && locate->property("primary").toBool();
+                return onlyCard()["place"] == "missing" && locate && locate->isVisible() && locateLook() == unpluggedLook;
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".history-moved.png");
             // A file the chosen folder doesn't hold keeps its own card.
             const auto lost = again + "/Show/Season 3/Show S03E99.mkv";
-            history.opened(lost, 12, 0, {}, false, {}, {});
-            history.opened(again + "/Show/Season 3/Show S03E07.mkv", 12, 0, {}, false, {}, {});
-            if (history.relocate(again + "/Show/Season 3", again + "/Show")) {
+            history.opened(lost, 12, 0, {}, false, {}, {}, mountedAt(again)().first());
+            history.opened(again + "/Show/Season 3/Show S03E07.mkv", 12, 0, {}, false, {}, {}, mountedAt(again)().first());
+            bool relocated = true;
+            history.relocate(again + "/Show/Season 3", again + "/Show", [&relocated](bool found) { relocated = found; });
+            if (relocated) {
                 qCritical("FAIL History attached a folder without its files");
                 return false;
             }
-            if (!history.relocate(again + "/Show/Season 3", renamed)) return false;
+            history.relocate(again + "/Show/Season 3", renamed, [&relocated](bool found) { relocated = found; });
+            if (!relocated) return false;
             if (!until("a located folder resumes where History left off and leaves files it lacks", [&] {
                 const auto groups = history.groups();
                 if (groups.size() != 2) return false;

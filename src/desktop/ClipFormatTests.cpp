@@ -12,13 +12,21 @@ QByteArray ffmpeg(const QStringList &args) {
     QProcess process;
     process.start("ffmpeg", QStringList{"-nostdin", "-v", "error"} + args);
     QString problem;
+    bool stillRunning = false;
     if (!process.waitForFinished(60000)) {
-        problem = process.state() == QProcess::NotRunning ? "didn't start: " + process.errorString() : "was still running after 60 seconds";
+        stillRunning = process.state() != QProcess::NotRunning;
+        problem = stillRunning ? "was still running after 60 seconds" : "didn't start: " + process.errorString();
         process.kill();
         process.waitForFinished();
     } else if (process.exitStatus() != QProcess::NormalExit) problem = "crashed";
     else if (process.exitCode() != 0) problem = QString("exited with code %1").arg(process.exitCode());
     const auto printed = process.readAllStandardOutput();
+    // FFmpeg on Windows sometimes prints its whole answer and then never ends (#405). Player
+    // takes that answer, and so does this test. FFmpeg that stops partway still fails.
+    if (stillRunning && args == ClipFormat::encoderCheck() && ClipFormat::answeredEncoderCheck(printed)) {
+        qWarning("FFmpeg printed its whole answer but was still running after 60 seconds: %s", qPrintable(args.join(' ')));
+        return printed;
+    }
     if (!problem.isEmpty())
         qFatal("FFmpeg %s, after printing %lld bytes: %s\n%s", qPrintable(problem), qlonglong(printed.size()), qPrintable(args.join(' ')),
                process.readAllStandardError().constData());
@@ -334,7 +342,7 @@ int main(int argc, char **argv) {
     clip.name = "Clip";
     clip.videoStream = 4;
     clip.audioStream = 2;
-    check(touch(clip.source) && clip.validate().isEmpty(), "local source");
+    check(clip.validate().isEmpty() && !clip.missing().isEmpty() && touch(clip.source) && clip.missing().isEmpty(), "local source");
     for (const auto &bad : {"../unsafe", "x:y", ".skip", "NUL", "bad\\file", "end."}) {
         clip.name = bad;
         check(!clip.validate().isEmpty(), "unsafe output name rejected");
@@ -345,7 +353,7 @@ int main(int argc, char **argv) {
     clip.subtitle = clip.source;
     clip.subtitleStream = 5;
     clip.scanEnd = 6;
-    check(touch(clip.externalAudio) && clip.validate().isEmpty(), "separate audio");
+    check(!clip.missing().isEmpty() && touch(clip.externalAudio) && clip.validate().isEmpty() && clip.missing().isEmpty(), "separate audio");
     QTemporaryDir staging(dir.filePath(".stage-XXXXXX"));
     const auto runs = clip.exports(QDir(staging.path()));
     check(runs.size() == 2 && runs[0].contains(clip.externalAudio) && runs[0].contains("0:2") && runs[0].count("-ss") == 1 &&
@@ -381,6 +389,10 @@ int main(int argc, char **argv) {
           !ClipFormat::foundKeyframe("#tb 0: 1/90000\n#sar 0: 1/1\n"), "keyframe check output");
     check(ClipFormat::needsSteadyQuality("     nmr             2            E...A...... Noise-to-mask ratio\n") &&
           !ClipFormat::needsSteadyQuality("     twoloop         0            E...A...... Two loop searching method\n"), "encoder check output");
+    check(ClipFormat::answeredEncoderCheck("  -aac_pce           <boolean>    E...A......\n\n\nExiting with exit code 0\n") &&
+          ClipFormat::answeredEncoderCheck("  -aac_pce\r\n\r\n\r\nExiting with exit code 0\r\n") &&
+          !ClipFormat::answeredEncoderCheck("Encoder aac [AAC (Advanced Audio Coding)]:\n    General capabilities: dr1 delay \n") &&
+          !ClipFormat::answeredEncoderCheck(""), "a complete encoder check is known");
     ClipFormat sound;
     sound.audioStream = 0;
     sound.mode = ClipFormat::Audio;

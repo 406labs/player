@@ -1,10 +1,12 @@
 #include "LocalTranslation.h"
+#include "CpuFeatures.h"
 #include "CrashedJob.h"
 #include "SimulatedDetector.h"
 #include "TestWait.h"
 #include "WhisperProtocol.h"
 #include <QJsonArray>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QThread>
@@ -51,7 +53,18 @@ int simulate() {
             CHECK(writeFile(qEnvironmentVariable("PLAYER_TEST_TRANSLATE_MARKER"), QFileInfo(path).absolutePath().toUtf8()));
             QThread::sleep(beyondPatience);
         }
-        if (smoke) QThread::msleep(750);
+        // Works until the test removes this file, and is as far along as the test writes into it.
+        if (const auto marker = qEnvironmentVariable("PLAYER_TEST_TRANSLATE_MARKER"); mode == "hold") {
+            CHECK(writeFile(marker, "50"));
+            int percent = 50;
+            for (int i = 0; i < patience * 100 && QFile::exists(marker); ++i) {
+                QThread::msleep(10);
+                const int written = readFile(marker).toInt();
+                if (!written || written == percent) continue;
+                std::printf("{\"event\":\"progress\",\"pass\":1,\"percent\":%d}\n", percent = written);
+                std::fflush(stdout);
+            }
+        } else if (smoke) QThread::msleep(750);
         QJsonArray rows;
         for (const auto &cue : source) {
             QJsonArray translated;
@@ -71,6 +84,8 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     if (qEnvironmentVariableIsSet("PLAYER_TEST_TRANSLATE") || qEnvironmentVariable("PLAYER_QT_TRANSLATION_TEST") == "fixture")
         return simulate();
+    // Answers come at once here. DriveChecks.inc has the late ones.
+    DriveQuestion::patience = 10000;
     QTemporaryDir temp;
     CHECK(temp.isValid());
     QSettings::setDefaultFormat(QSettings::IniFormat);
@@ -80,6 +95,18 @@ int main(int argc, char **argv) {
     const auto modelFile = temp.filePath(ModelCatalog::translation().models.first().url.fileName());
     const auto wrong = temp.filePath("wrong.gguf");
     CHECK(writeFile(modelFile, "fixture") && writeFile(wrong, "different"));
+    // The real helper names the CPU features it runs with. The build itself has no AVX2, so where
+    // every Haswell instruction runs, seeing AVX2 means a faster variant loaded.
+    QProcess version;
+    version.start(app.arguments().value(1), QStringList{"--version"});
+    CHECK(version.waitForFinished() && version.exitCode() == 0);
+    static const QRegularExpression named(R"(^Player Translate .+ \(CPU: ([A-Z0-9_ ]+)\)$)");
+    const auto features = named.match(QString::fromUtf8(version.readAllStandardOutput()).trimmed());
+    CHECK(features.hasMatch());
+#ifdef PLAYER_GGML_VARIANTS
+    if ((CpuFeatures::detect() & CpuFeatures::Haswell) == CpuFeatures::Haswell)
+        CHECK(features.captured(1).split(' ').contains("AVX2"));
+#endif
     // The real helper should reject an unrelated file, even with a valid extension.
     QProcess probe;
     probe.start(app.arguments().value(1), QStringList{});
@@ -110,12 +137,12 @@ int main(int argc, char **argv) {
     GeneratedSubtitle attached;
     bool selected = false;
     int count = 0;
-    const auto attach = [&](const GeneratedSubtitle &track, bool select) {
+    const auto attach = [&](const GeneratedSubtitle &track, bool select, const auto &done) {
         attached = track;
         selected = select;
         ++count;
         record.rememberGenerated(track);
-        return true;
+        done(true);
     };
     const auto cache = temp.filePath("cache");
     LocalTranslation task(models, record, attach, helper, cache);
@@ -156,7 +183,8 @@ int main(int argc, char **argv) {
     models.remove("index");
     CHECK(models.resolve("index").path == modelFile);
     task.cancel();
-    CHECK(idle() && !QFileInfo::exists(jobFolder) && !count && readFile(file) == text);
+    CHECK(idle() && !count && readFile(file) == text);
+    CHECK(until([&] { return !QFileInfo::exists(jobFolder); }));
     qputenv("PLAYER_TEST_TRANSLATE", "malformed");
     task.start(external, "en", "es");
     CHECK(until(idle) && !task.error().isEmpty() && !count && !QFileInfo::exists(cache));
@@ -255,6 +283,35 @@ int main(int argc, char **argv) {
     // Without the detector, the label decides.
     installed = false;
     CHECK(run(japanese, "eng", "en") == "English 8" && run(spanish, {}, "auto") == " 8" && knowing.detected().isEmpty());
+    // Player knows who speaks what in its own transcripts. Eight lines, the last four of them a second later.
+    const auto spoken = [&](const QString &language, const QList<GeneratedSubtitle::Part> &parts, const QStringList &lines) {
+        const auto path = temp.filePath(QString("Spoken %1.srt").arg(++made));
+        if (!writeFile(path, testSubtitles(lines))) return QByteArray("no file");
+        GeneratedSubtitle own;
+        own.id = path;
+        own.path = own.cache = path;
+        own.language = language;
+        own.parts = parts;
+        own.sha = QCryptographicHash::hash(readFile(path), QCryptographicHash::Sha256);
+        record.rememberGenerated(own);
+        QFile::remove(asked);
+        QVariantMap track{{"selected", true}, {"codec", "subrip"}, {"key", path}, {"external", path}, {"lang", language}, {"generated", true}};
+        if (!parts.isEmpty()) track["mixed"] = true;
+        knowing.setSource(video, {track});
+        knowing.start(track, language, "es", true, true);
+        if (!until([&] { return !knowing.busy(); })) return QByteArray("no end");
+        return readFile(asked);
+    };
+    // Only the English scene is left to do. It begins in the pause before its first line.
+    const QStringList scenes = QStringList(5, "es") + QStringList(5, "en");
+    CHECK(spoken("es", {{950, 2000, "en"}}, scenes) == "English 5" && attached.title() == "Spanish · Translated from English");
+    CHECK(attached.read(attached.path).contains("\nes 5 and") && attached.read(attached.path).contains("\nES en 6 and"));
+    CHECK(spoken("en", {{0, 1000, "es"}}, scenes) == "English 5");
+    CHECK(spoken("en", {{0, 1000, "ja"}}, scenes) == " 10" && attached.title() == "Spanish · Translated from English and Japanese");
+    CHECK(record.generatedSubtitles().value(attached.id).title() == attached.title());
+    // Not a single line is there.
+    CHECK(spoken("es", {{950, 1050, "en"}}, scenes).isEmpty() && knowing.error().contains("already in Spanish"));
+    CHECK(spoken("es", {}, scenes).isEmpty() && !knowing.error().isEmpty());
     models.remove("index");
     CHECK(models.resolve("index").path.isEmpty() && readFile(modelFile) == "fixture");
     return 0;

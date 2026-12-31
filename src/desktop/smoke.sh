@@ -306,12 +306,117 @@ ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -i "$tmp/Loudne
   -map 0:v -map 0:a -map 1:a -metadata:s:a:0 title=Quiet -metadata:s:a:1 title=Loud -c copy "$tmp/Loudness/Episode 3.mkv"
 loud 0 'Episode 4.mkv'
 ffmpeg -nostdin -loglevel error -f lavfi -i 'aevalsrc=0.5*sin(2*PI*440*t):s=48000:d=12' -c:a aac "$tmp/Loudness/Theme.m4a"
+# No sound, a picture every 0.5 s up to 20 s and every 8 s after that. The last one, at 56 s, stays for 4 s.
+mkdir "$tmp/Sparse"
+ffmpeg -nostdin -loglevel error -f lavfi -i 'testsrc2=size=320x180:rate=2:duration=60' -vf "select='lt(t,20)+not(mod(n,16))'" -fps_mode vfr \
+  -c:v libx264 -preset ultrafast -pix_fmt yuv420p -bsf:v "setts=duration='if(gte(PTS*TB,55.9),4/TB,DURATION)'" "$tmp/Sparse/Pictures.mp4"
+# Two subtitle tracks with a line each second.
+mkdir "$tmp/Tracks"
+for track in A B; do
+  for second in $(seq 0 59); do
+    printf '%d\n00:00:%02d,000 --> 00:00:%02d,900\n%s%d\n\n' $((second + 1)) "$second" "$second" "$track" "$second"
+  done > "$tmp/Tracks/$track.srt"
+done
+ffmpeg -nostdin -loglevel error -f lavfi -i 'color=gray:size=320x180:rate=4:duration=60' -i "$tmp/Tracks/A.srt" -i "$tmp/Tracks/B.srt" \
+  -map 0:v -map 1:s -map 2:s -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -c:v libx264 -preset ultrafast -g 4 \
+  -pix_fmt yuv420p -c:s srt "$tmp/Tracks/Lines.mkv"
+# No sound and one keyframe, the first picture. Its noise makes it large, so mpv has something to read again after a track change.
+box='drawbox=x=320:y=0:w=640:h=480:t=fill:color'
+printf '1\n00:00:00,000 --> 00:01:00,000\nSubtitle\n' | ffmpeg -loglevel error -f srt -i - \
+  -f lavfi -i "color=gray:size=1280x720:rate=2:duration=60,noise=alls=90,$box=blue,$box=red:enable='gte(t,29.9)',$box=lime:enable='gte(t,47.9)'" \
+  -map 1:v -map 0:s -map 0:s -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -c:v libx264 -preset ultrafast -qp 12 \
+  -g 9999 -keyint_min 9999 -sc_threshold 0 -pix_fmt yuv420p -c:s srt "$tmp/Tracks/One keyframe.mkv"
+# Files that end earlier than they say: downloads that stopped, and one with only zeros after that. The first video and
+# the first song are whole, though a subtitle line lasts 3 s longer, and a quiet start makes the song's estimate too long.
+mkdir -p "$tmp/Early/Songs"
+stop() { head -c $(($(wc -c < "$1") * 2 / 5)) "$1"; }
+box='drawbox=x=110:y=40:w=100:h=100:t=fill:color'
+ffmpeg -nostdin -loglevel error -f lavfi -i "testsrc2=size=320x180:rate=24:duration=34,$box=red,$box=blue:enable='gte(t,12.5)'" \
+  -c:v libx264 -preset ultrafast -crf 12 -g 12 -pix_fmt yuv420p "$tmp/Early/5 Whole.mkv"
+ffmpeg -nostdin -loglevel error -i "$tmp/Early/5 Whole.mkv" -c copy -movflags +faststart "$tmp/whole.mp4"
+stop "$tmp/Early/5 Whole.mkv" > "$tmp/Early/2 Cut.mkv"
+stop "$tmp/whole.mp4" > "$tmp/Early/3 Cut.mp4"
+rm "$tmp/whole.mp4"
+# A silent recording whose last picture stays for 20 s.
+ffmpeg -nostdin -loglevel error -f lavfi -i 'testsrc2=size=320x180:rate=24:duration=4' -c:v libx264 -preset ultrafast -pix_fmt yuv420p \
+  -bsf:v "setts=duration='if(gte(PTS*TB,3.95),20/TB,DURATION)'" "$tmp/Early/6 Still.mp4"
+{ cat "$tmp/Early/2 Cut.mkv"; head -c "$(wc -c < "$tmp/Early/2 Cut.mkv")" /dev/zero; } > "$tmp/Early/4 Zeros.mkv"
+printf '1\n00:00:10,000 --> 00:00:15,000\nLonger than the video\n' | ffmpeg -loglevel error -i "$tmp/Episode 2.mkv" -f srt -i - \
+  -map 0:v -map 0:a:0 -map 1:s -c copy "$tmp/Early/1 Subtitle.mkv"
+ffmpeg -nostdin -loglevel error -f lavfi -i 'sine=f=300:d=3,volume=0.05' -f lavfi -i 'anoisesrc=d=9:a=0.5' \
+  -filter_complex '[0][1]concat=n=2:v=0:a=1' -ac 2 -c:a libmp3lame -q:a 2 -write_xing 0 "$tmp/Early/Songs/1 Estimate.mp3"
+tone 400 20 "$tmp/Early/Songs/3 Whole.flac"
+stop "$tmp/Early/Songs/3 Whole.flac" > "$tmp/Early/Songs/2 Cut.flac"
+# Three episodes that are the same, to skip from one to the next.
+mkdir "$tmp/Outros"
+for episode in 1 2 3; do cp "$tmp/Season 2/Intro.mkv" "$tmp/Outros/$episode.mkv"; done
+# A download with its index at the start that stopped before its second chapter, and whole files to jump to the end of.
+mkdir -p "$tmp/Jumps/Whole"
+printf ';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1\nSTART=0\nEND=20\ntitle=First\n[CHAPTER]\nTIMEBASE=1/1\nSTART=20\nEND=34\ntitle=Second\n' > "$tmp/chapters.txt"
+ffmpeg -nostdin -loglevel error -i "$tmp/Early/5 Whole.mkv" -f lavfi -i 'sine=f=440:d=34' -i "$tmp/chapters.txt" -map 0:v -map 1:a -map_chapters 2 \
+  -c:v copy -c:a aac -movflags +faststart "$tmp/Jumps/2 Whole.mp4"
+rm "$tmp/chapters.txt"
+stop "$tmp/Jumps/2 Whole.mp4" > "$tmp/Jumps/1 Cut.mp4"
+mkdir "$tmp/Jumps/Sound"
+ffmpeg -nostdin -loglevel error -i "$tmp/Jumps/2 Whole.mp4" -map 0:v -map 0:a -map_chapters -1 -c copy "$tmp/whole.mkv"
+stop "$tmp/whole.mkv" > "$tmp/Jumps/Sound/Cut.mkv"
+rm "$tmp/whole.mkv"
+# The picture of these ends after 4 s, and their sound after 16 s.
+mkdir "$tmp/Jumps/Music"
+for longer in "1 Longer.mkv" "2 Longer.mp4"; do
+  ffmpeg -nostdin -loglevel error -t 4 -i "$tmp/Early/5 Whole.mkv" -f lavfi -i 'sine=f=440:d=16' -map 0:v -map 1:a -c:v copy -c:a aac "$tmp/Jumps/Music/$longer"
+done
+cp "$tmp/Jumps/2 Whole.mp4" "$tmp/Jumps/Music/3 Last.mp4"
+cp "$tmp/Jumps/2 Whole.mp4" "$tmp/Jumps/Whole/1 Sound.mp4"
+cp "$tmp/Early/5 Whole.mkv" "$tmp/Jumps/Whole/2 Silent.mkv"
+ffmpeg -nostdin -loglevel error -i "$tmp/Jumps/2 Whole.mp4" -t 1 -map 0:v -map 0:a -map_chapters -1 -c copy "$tmp/Jumps/Whole/3 Short.mp4"
+cp "$tmp/Early/1 Subtitle.mkv" "$tmp/Jumps/Whole/4 Longer.mkv"
+cp "$tmp/Early/Songs/3 Whole.flac" "$tmp/Jumps/Whole/6 Song.flac"
+cp "$tmp/Early/Songs/3 Whole.flac" "$tmp/Jumps/Whole/9 Last.flac"
+# At this sample rate mpv finds nothing at the exact end of the song.
+ffmpeg -nostdin -loglevel error -i "$tmp/Early/Songs/3 Whole.flac" -c:a flac -ar 44100 "$tmp/Jumps/Whole/8 Song.mkv"
+cp "$tmp/Jumps/Whole/8 Song.mkv" "$tmp/Jumps/Music/4 Song.mkv"
+ffmpeg -nostdin -loglevel error -i "$tmp/Early/Songs/3 Whole.flac" -c:a aac "$tmp/Jumps/Whole/7 Song.m4a"
+cp "$tmp/Jumps/2 Whole.mp4" "$tmp/Jumps/Whole/5 Last.mp4"
 # A video followed by a song in one folder.
 mkdir "$tmp/Loudness/Mixed"
 ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -c:v copy -c:a aac "$tmp/Loudness/Mixed/01.mp4"
 cp "$tmp/Loudness/Theme.m4a" "$tmp/Loudness/Mixed/02.m4a"
 # A video behind an audio suffix.
 ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy -f mp4 "$tmp/Blend/Hidden/2.m4a"
+# Episodes with something to look for. The last one has no text.
+mkdir "$tmp/Lantern Quay"
+episode() {
+    ffmpeg -loglevel error -i "$tmp/Episode 2.mkv" -f srt -i - -map 0:v -map 0:a:0 -map 1:s -c copy \
+      -metadata:s:s:0 language=eng "$tmp/Lantern Quay/Lantern Quay $1.mkv"
+}
+episode "S01E01 First Light" <<'LINES'
+1
+00:00:02,500 --> 00:00:03,500
+Who gave you the key to the lighthouse?
+
+2
+00:00:04,500 --> 00:00:05,500
+Not before slack water.
+
+3
+00:00:07,500 --> 00:00:08,500
+The lighthouse was never locked,
+
+4
+00:00:08,600 --> 00:00:09,500
+there is no key.
+LINES
+episode "S01E02 Slack Water" <<'LINES'
+1
+00:00:03,500 --> 00:00:04,500
+Leave the lighthouse key under the third step.
+
+2
+00:00:09,500 --> 00:00:11,000
+The whole harbour heard it.
+LINES
+ffmpeg -nostdin -loglevel error -i "$tmp/Episode 2.mkv" -map 0:v -map 0:a:0 -c copy "$tmp/Lantern Quay/Lantern Quay S01E03.mkv"
 # What each job leaves when Player crashes, with the note that says where. A folder without a note
 # can belong to an older Player. In a source build, another Player is still working too.
 native() { if command -v cygpath > /dev/null; then cygpath -am "$1"; else echo "$1"; fi; }
@@ -338,6 +443,104 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     kind=ui
     if [ -x "$(dirname "$binary")/local-translation-tests" ]; then kind=fixture; fi
     PLAYER_QT_TRANSLATION_TEST="$kind" "$binary" --headless "$tmp/Episode 2.mkv"
+    if [ "$#" -ge 2 ]; then
+        PLAYER_QT_LINES_TEST=1 "$binary" --headless --capture "$2" "$tmp/Lantern Quay/Lantern Quay S01E02 Slack Water.mkv"
+    else
+        PLAYER_QT_LINES_TEST=1 "$binary" --headless "$tmp/Lantern Quay/Lantern Quay S01E02 Slack Water.mkv"
+    fi
+    PLAYER_QT_LOOK_UP_TEST=1 "$binary" --headless "$tmp/Episode 2.mkv"
+    # Plays from a drive and then works with its files, and notes what the window's thread asks it. The drive stops
+    # answering now and then. An installed package has no stand-ins to make subtitles with.
+    watch=$(ls "$(dirname "$binary")"/drive-watch.* 2>/dev/null || true)
+    for part in opening work; do
+        drive="$tmp/Drive for $part/Watched drive"
+        mkdir -p "$drive/Songs"
+        for number in 1 2 3; do cp "$tmp/Episode 2.mkv" "$drive/Show S01E0$number.mkv"; done
+        for name in "Show S01E01" Extra Kept; do cp "$tmp/Episode 2.srt" "$drive/$name.srt"; done
+        cp "$tmp/Blend/Short/1.flac" "$tmp/Blend/Short/2.flac" "$drive/Songs/"
+        cp -R "$tmp/Blend/Languages" "$drive/"
+        if [ $part = opening ]; then
+            PLAYER_QT_DRIVE_TEST="$(native "$(cd "$drive" && pwd -P)")"
+            export PLAYER_QT_DRIVE_TEST
+        else
+            unset PLAYER_QT_DRIVE_TEST
+            [ -x "$(dirname "$binary")/local-transcription-tests" ] && [ -x "$(dirname "$binary")/local-translation-tests" ] || continue
+            mkdir "$drive/Shots" "$drive/Moved"
+            cp "$tmp/Episode 2.mkv" "$drive/Moved/Show S01E03.mkv"
+            PLAYER_QT_DRIVE_WORK_TEST="$(native "$(cd "$drive" && pwd -P)")"
+            export PLAYER_QT_DRIVE_WORK_TEST PLAYER_QT_TRANSCRIPTION_TEST=fixture PLAYER_QT_TRANSLATION_TEST=fixture
+        fi
+        rm -f "$tmp/watch.txt"
+        # macOS drops these for the system's own programs, so set them only for Player.
+        PLAYER_WATCHED_FOLDER="/Watched drive/" PLAYER_WATCH_NOTES="$tmp/watch.txt" LD_PRELOAD="$watch" DYLD_INSERT_LIBRARIES="$watch" \
+            "$binary" --headless "$tmp/Episode 2.mkv"
+        [ -n "$watch" ] || continue
+        if [ "$(head -1 "$tmp/watch.txt")" != watching ]; then echo "FAIL nothing watched the window's thread" >&2; exit 1; fi
+        if [ "$(wc -l < "$tmp/watch.txt")" -gt 1 ]; then
+            echo "FAIL the window's thread asked a drive about a file:" >&2
+            head -60 "$tmp/watch.txt" >&2
+            exit 1
+        fi
+        echo "PASS the window's thread never asks a drive about a file ($part)"
+    done
+    unset PLAYER_QT_DRIVE_WORK_TEST PLAYER_QT_TRANSCRIPTION_TEST PLAYER_QT_TRANSLATION_TEST
+    # Quits while a drive doesn't answer, once with mpv waiting for it and once with History, while someone looks at a
+    # line of another episode, and while Player asks about subtitles it's creating. An installed package has no stand-in
+    # to create them with.
+    for waiting in video history look-up question; do
+        if [ $waiting = question ]; then
+            [ -x "$(dirname "$binary")/local-translation-tests" ] || continue
+            export PLAYER_QT_TRANSLATION_TEST=fixture
+        fi
+        mkdir "$tmp/Quit $waiting"
+        folder=$(native "$tmp/Quit $waiting")
+        TMPDIR=$folder TMP=$folder TEMP=$folder SystemTemp=$folder PLAYER_QT_QUIT_TEST=$waiting \
+            "$binary" --headless "$tmp/Episode 2.mkv" &
+        quitting=$!
+        seconds=0
+        while kill -0 "$quitting" 2>/dev/null && [ "$seconds" -lt 90 ]; do sleep 1; seconds=$((seconds + 1)); done
+        if kill -9 "$quitting" 2>/dev/null; then echo "FAIL Player waited for an answer when it quit ($waiting)" >&2; exit 1; fi
+        wait "$quitting"
+    done
+    unset PLAYER_QT_TRANSLATION_TEST
+    # Player had no time to delete the settings of this run. They're complete, and so is History.
+    for saved in '^[0-9a-f]*=.*position[^0-9]*7[^0-9]' '^recent=.*position[^0-9]*7[^0-9]' '^volume=37' '^saveBesideMedia=true'; do
+        if ! grep -rq "$saved" "$tmp/Quit video"; then echo "FAIL Player quit without saving $saved" >&2; exit 1; fi
+    done
+    echo "PASS Player quits while a drive doesn't answer, with everything saved"
+    # Opens videos at their saved place and looks at every picture. Each one has its number in 11 blocks, and the
+    # episode in two more. The last video has a single keyframe, so a jump takes longer there.
+    mkdir -p "$tmp/First picture/Show"
+    for second in $(seq 0 59); do
+        printf '%d\n00:00:%02d,000 --> 00:00:%02d,900\nLine %d\n\n' $((second + 1)) "$second" "$second" "$second"
+    done > "$tmp/First picture/Lines.srt"
+    for number in 1 2 3; do
+        filter='drawbox=x=0:y=180:w=640:h=180:color=blue:t=fill'
+        for bit in 0 1 2 3 4 5 6 7 8 9 10; do
+            filter="$filter,drawbox=x=$((40 + 40 * bit)):y=200:w=40:h=40:color=lime:t=fill:enable='bitand(n,$((1 << bit)))'"
+        done
+        for bit in 0 1; do
+            if [ $(((number >> bit) & 1)) = 1 ]; then filter="$filter,drawbox=x=$((480 + 40 * bit)):y=200:w=40:h=40:color=lime:t=fill"; fi
+        done
+        if [ $number = 3 ]; then keyframes=9999; else keyframes=48; fi
+        ffmpeg -nostdin -loglevel error -f lavfi -i 'color=red:size=640x360:rate=24:duration=60' -f lavfi -i 'sine=frequency=440:duration=60' \
+            -i "$tmp/First picture/Lines.srt" -map 0:v -map 1:a -map 1:a -map 2:s -map 2:s -metadata:s:a:0 language=eng -metadata:s:a:1 language=spa \
+            -metadata:s:s:0 language=eng -metadata:s:s:1 language=spa -vf "$filter" -c:v libx264 -preset ultrafast -g $keyframes -keyint_min $keyframes \
+            -sc_threshold 0 -pix_fmt yuv420p -c:a aac -ac 2 -c:s srt "$tmp/First picture/Show/Show S01E0$number.mkv"
+    done
+    # One whose download stopped, and a video and a song whose sound changes sides after 30 s.
+    mkdir "$tmp/First picture/Cut" "$tmp/First picture/Sound"
+    stop "$tmp/First picture/Show/Show S01E01.mkv" > "$tmp/First picture/Cut/Show S01E01.mkv"
+    ffmpeg -nostdin -loglevel error -i "$tmp/First picture/Show/Show S01E01.mkv" -f lavfi \
+        -i "aevalsrc='0.4*sin(2*PI*440*t)*lt(t,30)|0.4*sin(2*PI*440*t)*between(t,30,31)':s=48000:d=60" \
+        -map 0:v -map 1:a -c:v copy -c:a flac "$tmp/First picture/Sound/Video.mkv" -map 1:a "$tmp/First picture/Sound/Song.flac"
+    PLAYER_QT_FIRST_PICTURE_TEST=$(native "$tmp/First picture/Show") "$binary" --headless "$tmp/Episode 2.mkv"
+    # Continues files in the moment they end, also after a crossfade, and jumps or plays right after single frame steps.
+    mkdir "$tmp/First picture/Songs"
+    for number in 1 2; do cp "$tmp/Blend/Broken/1.flac" "$tmp/First picture/Songs/$number.flac"; done
+    PLAYER_QT_CONTINUE_TEST=$(native "$tmp/First picture") "$binary" --headless "$tmp/Episode 2.mkv"
+    # Files that somebody paused stay at their end until play, however busy the window is.
+    PLAYER_QT_PAUSED_END_TEST=$(native "$tmp/Jumps/Whole") "$binary" --headless "$tmp/Episode 2.mkv"
 fi
 if [ -n "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     "$binary" --headless --soak "$PLAYER_QT_SOAK_SECONDS" "$tmp/Episode 2.mkv"

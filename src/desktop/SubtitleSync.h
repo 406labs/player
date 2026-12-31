@@ -1,11 +1,14 @@
 #pragma once
 
+#include "LineMatch.h"
 #include "AudioWaveform.h"
+#include "DriveQuestion.h"
 #include "DriftDetect.h"
 #include "PlaybackStore.h"
 #include "MediaProcess.h"
 #include <QObject>
 #include <QTemporaryDir>
+#include <functional>
 #include <optional>
 
 class Playback;
@@ -74,7 +77,8 @@ public:
     Q_INVOKABLE void reset();
     Q_INVOKABLE void undo();
     Q_INVOKABLE void exportFile(bool preserveStyle);
-    bool exportTo(const QString &path, bool preserveStyle) const;
+    // Tells whether it was saved.
+    void exportTo(const QString &path, bool preserveStyle, const std::function<void(bool)> &done);
     Q_INVOKABLE QVariantList range(double start, double span) const;
     Q_INVOKABLE double snap(double delta, double tolerance, bool snapToAudio) const;
     // Drift correction keeps the pinned line in place and moves another line to a video time.
@@ -145,9 +149,10 @@ private:
     bool suggestFixes = true, autoFix = false;
     SubtitleTiming timing;
     QTemporaryDir directory;
+    DriveQuestions exporting;
     QByteArray source, ass;
     QList<SubtitleCue> cues;
-    QStringList searchText;
+    QList<LineMatch::Line> searchText;
     QVariantList visibleRows;
     QMultiMap<double,int> starts;
     MediaProcess *extractor = nullptr;

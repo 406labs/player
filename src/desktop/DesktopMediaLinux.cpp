@@ -35,11 +35,7 @@ public:
     QStringList empty() const { return {}; }
 public slots:
     void Quit() { QMetaObject::invokeMethod(qApp, "quit", Qt::QueuedConnection); }
-    void Raise() {
-        if (window.windowStates().testFlag(Qt::WindowMinimized)) window.showNormal();
-        window.raise();
-        window.requestActivate();
-    }
+    void Raise() { bringForward(window); }
 };
 
 class PlayerAdaptor final : public QDBusAbstractAdaptor {
@@ -54,8 +50,8 @@ class PlayerAdaptor final : public QDBusAbstractAdaptor {
     Q_PROPERTY(qlonglong Position READ position)
     Q_PROPERTY(bool CanGoNext READ next)
     Q_PROPERTY(bool CanGoPrevious READ previous)
-    Q_PROPERTY(bool CanPlay READ loaded)
-    Q_PROPERTY(bool CanPause READ loaded)
+    Q_PROPERTY(bool CanPlay READ playable)
+    Q_PROPERTY(bool CanPause READ playable)
     Q_PROPERTY(bool CanSeek READ canSeek)
     Q_PROPERTY(bool CanControl READ control CONSTANT)
     DesktopMedia &controller;
@@ -65,7 +61,7 @@ class PlayerAdaptor final : public QDBusAbstractAdaptor {
 
 public:
     PlayerAdaptor(QObject *parent, DesktopMedia &controller) : QDBusAbstractAdaptor(parent), controller(controller) {}
-    QString status() const { return !state.loaded ? "Stopped" : state.paused ? "Paused" : "Playing"; }
+    QString status() const { return !playable() ? "Stopped" : state.paused ? "Paused" : "Playing"; }
     double minimumRate() const { return Playback::minimumSpeed; }
     double maximumRate() const { return Playback::maximumSpeed; }
     double rate() const { return state.rate; }
@@ -78,23 +74,24 @@ public:
     qlonglong position() const { return qRound64(controller.position() * 1e6); }
     bool next() const { return state.next; }
     bool previous() const { return state.previous; }
-    bool loaded() const { return state.loaded; }
+    // MPRIS gives PlayPause no effect on a player that can't pause, so this covers both.
+    bool playable() const { return state.playable(); }
     bool canSeek() const { return state.accepts(MediaCommand::Seek); }
     bool control() const { return true; }
     QVariantMap metadata() const {
-        if (!loaded()) return {};
+        if (!playable()) return {};
         return {{"mpris:trackid", QVariant::fromValue(track())},
                 {"mpris:length", qRound64(state.duration * 1e6)}, {"xesam:title", state.title}};
     }
     void publish(const DesktopMediaState &s, bool seeked) {
         const bool changed = !s.sameMetadata(state);
-        if (s.loaded && !state.loaded) ++session;
+        if (s.playable() && !s.sameTrack(state)) ++session;
         state = s;
         if (seeked) emit Seeked(position());
         if (!changed) return;
         auto message = QDBusMessage::createSignal(path, "org.freedesktop.DBus.Properties", "PropertiesChanged");
         const QVariantMap properties{{"PlaybackStatus", status()}, {"Metadata", metadata()}, {"Volume", volume()}, {"Rate", rate()},
-            {"CanPlay", loaded()}, {"CanPause", loaded()}, {"CanGoNext", next()}, {"CanGoPrevious", previous()},
+            {"CanPlay", playable()}, {"CanPause", playable()}, {"CanGoNext", next()}, {"CanGoPrevious", previous()},
             {"CanSeek", canSeek()}};
         message << QString(playerInterface) << properties << QStringList{};
         QDBusConnection::sessionBus().send(message);
@@ -119,7 +116,7 @@ class LinuxMedia final : public QObject, public DesktopMediaBackend {
     QDBusConnection bus = QDBusConnection::sessionBus();
     const QString service = QString("org.mpris.MediaPlayer2.Player.instance%1").arg(QCoreApplication::applicationPid());
     PlayerAdaptor *adaptor;
-    bool registered = false;
+    bool appeared = false, registered = false;
     bool playingVideo = false;
     bool pending = false;
     bool gnome = false;
@@ -164,11 +161,15 @@ public:
     LinuxMedia(DesktopMedia &controller, QWindow &window) {
         new RootAdaptor(this, window);
         adaptor = new PlayerAdaptor(this, controller);
-        if (!bus.isConnected()) return;
+    }
+    // GNOME sends the keys to the player that appeared or played last. Showing History is neither.
+    void appear() {
+        appeared = true;
         registered = bus.registerObject(path, this, QDBusConnection::ExportAdaptors) && bus.registerService(service);
         if (!registered) qWarning("Could not register Player with MPRIS");
     }
     void publish(const DesktopMediaState &s, bool seeked) override {
+        if (s.loaded && !appeared && bus.isConnected()) appear();
         if (registered) adaptor->publish(s, seeked);
         if (playingVideo == s.inhibitSleep() || !bus.isConnected()) return;
         playingVideo = s.inhibitSleep();

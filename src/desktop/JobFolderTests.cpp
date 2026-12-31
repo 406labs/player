@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QTemporaryDir>
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -116,6 +117,13 @@ int main(int argc, char **argv) {
     QProcess other;
     const auto busy = start(other, "work", speech);
     CHECK(QFileInfo(busy).isDir() && noted() == 7);
+    // A failed check can name it, with what it was asked to do. Windows promises no order for the list.
+    const auto programs = stillRunning();
+    const bool named = std::any_of(programs.cbegin(), programs.cend(), [&](const QString &line) {
+        return line.startsWith(QString("process %1 has been running for ").arg(other.processId())) && line.contains(" work ");
+    });
+    if (!named) qCritical().noquote() << programs.join('\n');
+    CHECK(named);
     // So is this one.
     auto mine = std::make_unique<JobFolder>(speech);
     CHECK(mine->isValid() && noted() == 8);

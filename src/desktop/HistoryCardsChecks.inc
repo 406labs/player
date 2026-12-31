@@ -13,7 +13,7 @@
                 const auto file = folder.filePath("Episode 1.mkv");
                 if (!folder.mkpath(".") || !QFile(file).open(QIODevice::WriteOnly)) return false;
                 folders << QFileInfo(file).canonicalPath();
-                history.opened(folders.last() + "/Episode 1.mkv", 12, 0, {}, false, {}, {});
+                history.opened(folders.last() + "/Episode 1.mkv", 12, 0, {}, false, {}, {}, {});
                 history.updateProgress(folders.last() + "/Episode 1.mkv", 3, 12);
             }
             const auto savedWindow = window.size();

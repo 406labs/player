@@ -56,7 +56,8 @@ void MediaProcess::close() {
 void MediaProcess::watch(Channel &channel, void (MediaProcess::*ready)(), QSocketNotifier::Type type) {
     // Without an event loop, only the wait functions make progress.
     if (!QAbstractEventDispatcher::instance()) return;
-    channel.notifier = std::make_unique<QSocketNotifier>(channel.file, type);
+    // A child follows this into another thread.
+    channel.notifier = std::make_unique<QSocketNotifier>(channel.file, type, this);
     connect(channel.notifier.get(), &QSocketNotifier::activated, this, ready);
 }
 

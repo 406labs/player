@@ -14,20 +14,10 @@ qint64 freeSpace(const QString &folder) {
 
 SubtitleQueue::SubtitleQueue(TranscriptionModels &speech, TranscriptionModels &translators, SubtitleTurn &turn, Setup choices)
     : speech(speech), translators(translators), turn(turn),
-      setup{choices.keep ? choices.keep : Keep(store), choices.space ? choices.space : Space(freeSpace), choices.whisper,
-            choices.translator, choices.transcriptions, choices.translations, choices.detector},
-      transcription(speech, record, [this](const GeneratedSubtitle &track, bool) { return attach(track); }, setup.whisper, setup.transcriptions),
-      translation(translators, record, [this](const GeneratedSubtitle &track, bool) { return attach(track); }, setup.translator, setup.translations, setup.detector),
-      creation(transcription, translation, speech, translators) {
-    connect(&creation, &SubtitleCreation::created, this, [this] { made = true; });
-    connect(&creation, &SubtitleCreation::identified, this, [this] { if (current >= 0 && !running) decide(); });
-    connect(&creation, &SubtitleCreation::changed, this, [this] {
-        if (!running) return;
-        // The job says that it's done before it says whether there's a result.
-        if (!creation.busy()) QMetaObject::invokeMethod(this, &SubtitleQueue::settle, Qt::QueuedConnection);
-        else if (!clock.isValid() && creation.overall() >= 0) clock.start();
-        emit changed();
-    });
+      setup{choices.keep ? choices.keep : Keep(store), choices.space ? choices.space : Space(freeSpace), choices.programs},
+      set(std::make_unique<SubtitleWork>(speech, translators, setup.programs, SubtitleWork::Owner{&record,
+          [this](const GeneratedSubtitle &track, bool, const auto &done) { attach(track, done); }})) {
+    follow();
     // A video opened by the user goes first, and so do downloads started in Settings.
     connect(&turn, &SubtitleTurn::freed, this, &SubtitleQueue::next, Qt::QueuedConnection);
     for (auto *models : {&speech, &translators}) connect(models, &TranscriptionModels::changed, this, &SubtitleQueue::next, Qt::QueuedConnection);
@@ -39,9 +29,21 @@ SubtitleQueue::~SubtitleQueue() {
     MediaExtraction::stop(probe);
 }
 
+void SubtitleQueue::follow() {
+    const auto *creation = &set->creation;
+    connect(creation, &SubtitleCreation::created, this, [this] { made = true; });
+    connect(creation, &SubtitleCreation::identified, this, [this] { if (current >= 0 && !running) decide(); });
+    connect(creation, &SubtitleCreation::changed, this, [this] {
+        if (!running) return;
+        // The job says that it's done before it says whether there's a result.
+        if (!set->creation.busy()) QMetaObject::invokeMethod(this, &SubtitleQueue::settle, Qt::QueuedConnection);
+        emit changed();
+    });
+}
+
 qsizetype SubtitleQueue::find(const QString &video) const {
-    const QFileInfo wanted(video);
-    for (qsizetype i = 0; i < videos.size(); ++i) if (QFileInfo(videos[i].file) == wanted) return i;
+    const auto wanted = QFileInfo(video).absoluteFilePath();
+    for (qsizetype i = 0; i < videos.size(); ++i) if (samePath(videos[i].file, wanted)) return i;
     return -1;
 }
 
@@ -116,12 +118,11 @@ double SubtitleQueue::remaining(double elapsed, double done, double usual, int w
 
 QString SubtitleQueue::timeLeft() const {
     if (!active() || !obstacle.isEmpty()) return {};
-    return SubtitleCreation::timeText(remaining(clock.isValid() ? clock.elapsed() / 1000. : 0, progress(),
-                                                timed ? spent / timed : 0, count(State::Waiting)));
+    return SubtitleCreation::timeText(remaining(set->creation.worked(), progress(), timed ? spent / timed : 0, count(State::Waiting)));
 }
 
 QVariantList SubtitleQueue::languages() const {
-    auto list = transcription.languages();
+    auto list = set->transcription.languages();
     list.removeIf([](const QVariant &entry) { return entry.toMap()["code"] == "auto"; });
     return list;
 }
@@ -134,20 +135,32 @@ void SubtitleQueue::clear() {
 }
 
 void SubtitleQueue::saveBeside() {
-    for (auto &item : videos) {
+    if (copying.waiting()) return;
+    for (const auto &item : std::as_const(videos)) {
         if (item.state != State::Ready || item.result.path != item.result.cache) continue;
-        auto copy = item.result;
-        const auto bytes = copy.read(copy.cache);
-        copy.path = bytes.isEmpty() || !copy.current(item.file) ? QString()
-                                                                : copy.writeCopy(QFileInfo(item.file).absolutePath(), item.file, bytes);
-        if (copy.path.isEmpty()) item.note = tr("Couldn’t save a copy beside this video.");
-        else if (!setup.keep(item.file, copy)) item.note = tr("The copy was saved, but Player couldn’t switch to it.");
-        else {
-            item.note.clear();
-            item.result = copy;
-        }
+        struct Copy {
+            std::optional<GeneratedSubtitle> track;
+            // Player opens it by its canonical path.
+            QString file;
+            PlaybackRecord saved;
+        };
+        copying.ask([file = item.file, track = item.result] {
+            const auto path = QFileInfo(file).canonicalFilePath();
+            return Copy{track.copyTo(QFileInfo(file).absolutePath(), file), path, PlaybackStore().load(path)};
+        }, [this, file = item.file, id = item.result.id](const Copy &copy) {
+            const auto index = find(file);
+            // It can have been made anew meanwhile.
+            if (index < 0 || videos[index].result.id != id) return;
+            auto &item = videos[index];
+            if (!copy.track || copy.track->path.isEmpty()) item.note = tr("Couldn’t save a copy beside this video.");
+            else if (!setup.keep(copy.file, *copy.track, copy.saved)) item.note = tr("The copy was saved, but Player couldn’t switch to it.");
+            else {
+                item.note.clear();
+                item.result = *copy.track;
+            }
+            update();
+        });
     }
-    update();
 }
 
 void SubtitleQueue::add(const QStringList &files, const Choice &choice, const QStringList &models) {
@@ -160,12 +173,91 @@ void SubtitleQueue::add(const QStringList &files, const Choice &choice, const QS
     resume(models);
 }
 
+void SubtitleQueue::takeOver(std::unique_ptr<SubtitleWork> &open, const QString &video, const VideoTracks &found) {
+    auto &job = open->creation;
+    if (!job.busy()) return;
+    const Item item{video, {job.target(), job.source(), job.chosenLanguage(), job.model()}, State::Waiting, {}, false, {}, true, job.switches()};
+    const auto models = job.approved();
+    const auto index = find(video);
+    // The list is making other subtitles for it already.
+    if (index >= 0 && index == current) {
+        videos[index].then = item.choice;
+        return resume(models);
+    }
+    if (index >= 0) {
+        videos.removeAt(index);
+        if (current > index) --current;
+    }
+    // Someone wanted these first.
+    const auto place = std::find_if(videos.cbegin(), videos.cend(), [](const Item &item) { return item.state == State::Waiting; }) - videos.cbegin();
+    videos.insert(place, item);
+    if (current >= place) ++current;
+    if (job.waiting()) return resume(models);
+    // The job had its turn, so nothing else here did.
+    current = place;
+    record = *open->owner.record;
+    tracks = found;
+    running = true;
+    made = false;
+    videos[current].state = State::Working;
+    // What's ready so far is with the video already.
+    if (const auto &part = open->transcription.result(); record.generatedSubtitles().contains(part.id)) {
+        videos[current].result = part;
+        kept = part.path;
+    }
+    set->creation.disconnect(this);
+    turn.pass(&job, this);
+    SubtitleWork::trade(open, set);
+    follow();
+    resume(models);
+}
+
+void SubtitleQueue::giveBack(std::unique_ptr<SubtitleWork> &open, const QString &video, const VideoTracks &found) {
+    const auto index = find(video);
+    if (index < 0 || !videos[index].opened || videos[index].then || open->creation.busy()) return;
+    if (index == current && running) {
+        // It's about to say how it ended, or its next step needs subtitles that the player is still loading.
+        const auto part = set->transcription.resultPath();
+        if (!set->creation.busy() || (!part.isEmpty() && !found.has(part))) return;
+        // The video can have another audio track selected now, which would stop the job.
+        if (MediaExtraction::selectedTrack(found.audio).value("key") != MediaExtraction::selectedTrack(tracks.audio).value("key")) return;
+        set->creation.disconnect(this);
+        turn.pass(this, &set->creation);
+        if (!videos.takeAt(index).switches) set->creation.subtitleChosen();
+        SubtitleWork::trade(open, set);
+        follow();
+        open->show(video, found);
+        release();
+        return;
+    }
+    const bool started = index == current;
+    if ((!started && videos[index].state != State::Waiting) || !obstacle.isEmpty() || speech.busy() || translators.busy()) return;
+    const auto item = videos[index];
+    auto &creation = open->creation;
+    // The queue says what's wrong with it when it gets there.
+    if (!creation.offers(item.choice.source)) return;
+    if (plan(creation, open->transcription, item.choice).state != State::Waiting) return creation.reset();
+    const auto needed = creation.missing()["ids"].toStringList();
+    if (std::any_of(needed.cbegin(), needed.cend(), [this](const QString &id) { return !approved.contains(id); })) return creation.reset();
+    videos.removeAt(index);
+    if (current > index) --current;
+    // The open video goes first.
+    if (started) release();
+    else update();
+    creation.start(needed);
+    if (!item.switches) creation.subtitleChosen();
+}
+
 void SubtitleQueue::retry(const QString &video, const QString &language) {
     const auto index = find(video);
     if (index < 0 || index == current) return;
     auto choice = videos[index].choice;
     if (!language.isEmpty()) choice.language = language;
-    videos[index] = {videos[index].file, choice};
+    auto &item = videos[index];
+    const bool opened = item.opened, switches = item.switches;
+    item = {item.file, choice};
+    item.opened = opened;
+    item.switches = switches;
     resume();
 }
 
@@ -201,14 +293,17 @@ void SubtitleQueue::next() {
     if (waiting == videos.cend() || !turn.take(this)) return;
     current = waiting - videos.cbegin();
     videos[current].state = State::Working;
-    const auto file = videos[current].file;
-    if (!QFileInfo(file).isFile()) {
-        finish(State::Failed, tr("Can’t find this video. Connect its drive, or check whether it was moved."));
-        return;
-    }
-    record = PlaybackStore().load(file);
     update();
-    VideoTracks::read(this, probe, file, record, [this](const VideoTracks &found) { begin(found); });
+    const auto file = videos[current].file;
+    asking.ask([file] { return QFileInfo(file).isFile() ? std::optional(PlaybackStore().load(file)) : std::nullopt; },
+               [this, file](const std::optional<PlaybackRecord> &saved) {
+        if (!saved) {
+            finish(State::Failed, tr("Can’t find this video. Connect its drive, or check whether it was moved."));
+            return;
+        }
+        record = *saved;
+        VideoTracks::read(this, probe, asking, file, record, [this](const VideoTracks &found) { begin(found); });
+    });
 }
 
 void SubtitleQueue::begin(const VideoTracks &found) {
@@ -216,8 +311,8 @@ void SubtitleQueue::begin(const VideoTracks &found) {
     tracks = found;
     show();
     const auto choice = videos[current].choice;
-    if (!choice.target.isEmpty()) creation.setTarget(choice.target);
-    if (settled(creation, choice) || !creation.identify()) decide();
+    if (!choice.target.isEmpty()) set->creation.setTarget(choice.target);
+    if (settled(set->creation, choice) || !set->creation.identify()) decide();
 }
 
 bool SubtitleQueue::settled(const SubtitleCreation &creation, const Choice &choice) {
@@ -258,13 +353,13 @@ SubtitleQueue::Plan SubtitleQueue::plan(SubtitleCreation &creation, const LocalT
 }
 
 void SubtitleQueue::decide() {
-    const auto planned = plan(creation, transcription, videos[current].choice);
+    const auto planned = plan(set->creation, set->transcription, videos[current].choice);
     if (planned.state != State::Waiting) { finish(planned.state, planned.note); return; }
     // Settings can have started a download meanwhile. The queue continues when it's done.
     if (speech.busy() || translators.busy()) { videos[current].state = State::Waiting; release(); return; }
     // Approval is for one download. A model that's removed later has to be asked about again.
     approved.removeIf([this](const QString &id) { return !(speech.find(id) ? speech : translators).resolve(id).path.isEmpty(); });
-    const auto needed = creation.missing()["ids"].toStringList();
+    const auto needed = set->creation.missing()["ids"].toStringList();
     for (const auto &id : needed) {
         if (approved.contains(id)) continue;
         pause(tr("A model file is missing. Try again to see what Player needs to download."));
@@ -272,91 +367,105 @@ void SubtitleQueue::decide() {
     }
     if (cramped()) { pause(tr("There isn’t enough free disk space for the next video.")); return; }
     running = true;
-    creation.start(needed);
+    set->creation.start(needed);
 }
 
 bool SubtitleQueue::cramped() const {
-    return creation.transcribes() && !LocalTranscription::fits(tracks.duration, setup.space(QDir::tempPath()));
+    return set->creation.transcribes() && !LocalTranscription::fits(tracks.duration, setup.space(QDir::tempPath()));
 }
 
-void SubtitleQueue::show() {
-    const auto &file = videos[current].file;
-    translation.setSource(file, tracks.subtitles);
-    transcription.setSource(file, tracks.hasVideo, tracks.duration, tracks.audio, tracks.start);
-    creation.setMedia(file, tracks.hasVideo, tracks.audio, tracks.subtitles);
-}
+void SubtitleQueue::show() { set->show(videos[current].file, tracks); }
 
-bool SubtitleQueue::store(const QString &video, const GeneratedSubtitle &track) {
+bool SubtitleQueue::store(const QString &video, const GeneratedSubtitle &track, const PlaybackRecord &saved) {
+    // The video can have been played since its record was loaded.
     const PlaybackStore playback;
-    auto record = playback.load(video);
+    auto record = playback.latest(saved);
     record.rememberGenerated(track);
     return playback.save(video, record);
 }
 
-bool SubtitleQueue::attach(const GeneratedSubtitle &track) {
-    if (current < 0) return false;
+void SubtitleQueue::attach(const GeneratedSubtitle &track, const GeneratedSubtitle::Attached &done) {
+    if (current < 0) return done(false);
     // A finished job can send its subtitles again to switch them on. The queue only saves them.
-    if (track.path == kept) return true;
-    const auto &file = videos[current].file;
-    if (!track.current(file) || track.read(track.path).isEmpty() || !setup.keep(file, track)) return false;
-    kept = track.path;
-    videos[current].result = track;
-    record.rememberGenerated(track);
-    tracks.add(track.path, file, record);
-    show();
-    return true;
+    if (track.path == kept) return done(true);
+    struct Found {
+        // Player opens it by its canonical path.
+        QString file;
+        PlaybackRecord saved, record;
+        VideoTracks tracks;
+    };
+    asking.ask([track, file = videos[current].file, record = record, tracks = tracks]() mutable {
+        if (!track.usable(file)) return Found{};
+        record.rememberGenerated(track);
+        tracks.add(track.path, file, record);
+        const auto path = QFileInfo(file).canonicalFilePath();
+        return Found{path, PlaybackStore().load(path), record, tracks};
+    }, [this, track, done](const Found &found) {
+        if (found.file.isEmpty() || !setup.keep(found.file, track, found.saved)) return done(false);
+        kept = track.path;
+        videos[current].result = track;
+        record = found.record;
+        tracks = found.tracks;
+        show();
+        done(true);
+    });
 }
 
 void SubtitleQueue::settle() {
-    if (!running || creation.busy()) return;
+    if (!running || set->creation.busy()) return;
     running = false;
     if (made) {
-        if (clock.isValid()) {
-            spent += clock.elapsed() / 1000.;
+        if (const auto worked = set->creation.worked(); worked > 0) {
+            spent += worked;
             ++timed;
         }
         // Some lines can be worth checking.
-        finish(State::Ready, translation.resultPath().isEmpty() ? transcription.status() : translation.status());
+        finish(State::Ready, set->translation.resultPath().isEmpty() ? set->transcription.status() : set->translation.status());
         return;
     }
-    const auto error = creation.error();
+    const auto error = set->creation.error();
     // The text turned out to be in the wanted language.
-    if (translation.detected() == creation.target() && !creation.needsLanguage()) {
-        finish(State::Skipped, tr("Already has %1 subtitles.").arg(TranscriptionLanguage::name(creation.target())));
+    if (set->translation.detected() == set->creation.target() && !set->creation.needsLanguage()) {
+        finish(State::Skipped, tr("Already has %1 subtitles.").arg(TranscriptionLanguage::name(set->creation.target())));
         return;
     }
-    if (!creation.missing()["ids"].toStringList().isEmpty())
+    if (!set->creation.missing()["ids"].toStringList().isEmpty())
         pause(error.isEmpty() ? tr("The model wasn’t downloaded.") : error);
     else if (cramped()) pause(tr("There isn’t enough free disk space to finish this video."));
     else {
-        videos[current].needsLanguage = creation.needsLanguage();
+        videos[current].needsLanguage = set->creation.needsLanguage();
         finish(State::Failed, error);
     }
 }
 
 void SubtitleQueue::finish(State state, const QString &note) {
-    videos[current].state = state;
-    videos[current].note = note;
+    auto &item = videos[current];
+    if (item.then && state != State::Stopped) {
+        item = {item.file, *item.then};
+        item.opened = true;
+    } else {
+        item.state = state;
+        item.note = note;
+        item.then.reset();
+    }
     release();
 }
 
 void SubtitleQueue::pause(const QString &reason) {
     videos[current].state = State::Waiting;
     obstacle = reason;
-    if (const auto files = creation.missing(); !files["ids"].toStringList().isEmpty()) lacking = files;
+    if (const auto files = set->creation.missing(); !files["ids"].toStringList().isEmpty()) lacking = files;
     release();
 }
 
 void SubtitleQueue::release() {
     running = made = false;
     kept.clear();
-    clock.invalidate();
     current = -1;
     MediaExtraction::stop(probe);
+    asking.drop();
     // This also stops a job that hasn't finished.
-    creation.setMedia({}, false, {}, {});
-    transcription.clear();
-    translation.clear();
+    set->clear();
     tracks = {};
     record = {};
     turn.leave(this);

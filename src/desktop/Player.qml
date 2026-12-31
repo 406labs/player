@@ -67,7 +67,7 @@ FocusScope {
     }
     // The Settings window takes the keys while it has focus. Otherwise the player's shortcuts would fire there too.
     readonly property bool keysBlocked: modalOpen || (settings.item?.focused ?? false) || (equalizerDialog.item?.focused ?? false)
-    readonly property bool modalOpen: home.modalOpen || downloads.shown || creationPanel.shown || queuePanel.shown || navigation.visible || settingsOpen ||
+    readonly property bool modalOpen: home.modalOpen || downloads.shown || creationPanel.shown || queuePanel.shown || leaving.visible || navigation.visible || settingsOpen ||
                                       (equalizerDialog.item?.embedded ?? false) || actions.shown || help.shown || whatsNew.shown
     // Full-size panels need the regular window. The track prompt fits either size.
     onModalOpenChanged: if (modalOpen && miniPlayer) shell.restore()
@@ -143,11 +143,14 @@ FocusScope {
         function onPointerActivity(inside) { root.pointerMoved(inside) }
     }
     Binding { target: shell; property: "pointerHidden"; value: root.pointerHidden }
+    Binding { target: playback; property: "keyContinues"; value: prefs.keyContinues }
+    Binding { target: playback; property: "continuation"; value: prefs.keyContinues ? home.lastVideo : "" }
+    Binding { target: historyModel; property: "followed"; value: prefs.keyContinues && home.lastGroup ? home.lastGroup.path : "" }
     DropArea {
         id: dropTarget
         anchors.fill: parent
-        property bool playable: false
-        onEntered: drag => playable = drag.hasUrls && playback.canOpen(drag.urls)
+        readonly property bool playable: containsDrag && playback.draggedOpens
+        onEntered: drag => playback.lookAtDragged(drag.hasUrls ? drag.urls : [])
         onDropped: drop => {
             if (drop.hasUrls && drop.urls.length === 1)
                 playback.openDroppedFile(drop.urls[0])
@@ -320,11 +323,13 @@ FocusScope {
         enabled: visible
         canAnnounce: root.Window.active && !root.keysBlocked && !playback.error.length
         accent: root.accent
-        dragging: dropTarget.containsDrag && dropTarget.playable
+        dragging: dropTarget.playable
+        opening: openingCard.message
         onPlayFile: path => playback.open(path)
         onSettingsRequested: settings.open()
         onUpdatesRequested: root.openAbout()
         onQueueRequested: root.openQueue()
+        onCreateRequested: files => root.createFor(files)
     }
     Rectangle {
         id: errorBanner
@@ -374,6 +379,7 @@ FocusScope {
             x: width * (episodeMotion.progress - 1)
             z: 4
             onCloseRequested: root.showEpisodes = false
+            onCreateRequested: files => root.createFor(files)
             accent: root.accent
         }
     }
@@ -598,20 +604,25 @@ FocusScope {
             }
         }
     }
-    // The prompt is modal, and a modal popup blocks every item beneath it, the
-    // PiP handles included. Above the prompt in the popup layer, this copy keeps
-    // the window movable and resizable. A small PiP is mostly prompt, so the
+    LeaveQuestion {
+        id: leaving
+        tight: next.tight
+        onAboutToShow: toolPopup.close()
+    }
+    // Both questions are modal, and a modal popup blocks every item beneath it, the
+    // PiP handles included. Above them in the popup layer, this copy keeps
+    // the window movable and resizable. A small PiP is mostly question, so the
     // card moves the window too. Only its controls take presses, and the
-    // prompt keeps the keys.
+    // question keeps the keys.
     PipHandles {
         objectName: "promptPipHandles"
-        parent: root.pip && next.visible ? root.Overlay.overlay : null
-        z: next.z + 1
+        parent: root.pip && (next.visible || leaving.visible) ? root.Overlay.overlay : null
+        z: leaving.z + 1
         width: root.width; height: root.height
         name: "promptPip"
         videoHeight: rail.y
         takesFocus: false
-        exclude: [remember, nextChoices]
+        exclude: [remember, nextChoices, leaving.answers, leaving.closer]
     }
     Button {
         id: skipSegment
@@ -697,14 +708,69 @@ FocusScope {
         anchors { right: parent.right; rightMargin: margin; bottom: below ? below.top : rail.top; bottomMargin: below ? 8 : margin }
         visible: root.loaded && !root.miniPlayer && sleepTimer.warning && !root.modalOpen && !toolPopup.visible && !next.visible
     }
+    // The way back from a line that was looked up in another place. It hides with the pointer, unless more lines are
+    // being tried.
+    Row {
+        id: lookBack
+        objectName: "lookBack"
+        readonly property var from: playback.lookedFrom
+        readonly property bool offered: !!from.file || !!from.history
+        property bool resting: false
+        readonly property bool wanted: offered && root.loaded && !root.miniPlayer && !root.editingMedia && !root.modalOpen && !toolPopup.visible &&
+                                       (root.showEpisodes || playback.paused || shell.screenReader || (!resting && rail.expanded) || backToPlace.hovered || stayHere.hovered)
+        // Where the notes above it begin.
+        readonly property var floor: visible ? top : rail.top
+        readonly property real gap: visible ? 8 : root.compact ? 12 : 24
+        function wake() { resting = false; backRest.restart() }
+        onFromChanged: wake()
+        anchors { left: parent.left; bottom: rail.top
+                  leftMargin: root.episodesEdge + (root.compact ? 12 : 24)
+                  bottomMargin: root.compact ? 12 : 24 }
+        opacity: wanted ? 1 : 0
+        visible: opacity > 0
+        enabled: wanted
+        Behavior on opacity { NumberAnimation { duration: 150 } }
+        spacing: 4
+        Timer { id: backRest; interval: 6000; onTriggered: lookBack.resting = true }
+        Connections {
+            target: shell
+            enabled: lookBack.offered
+            function onPointerActivity(inside) { if (inside) lookBack.wake() }
+        }
+        OverlayPill {
+            id: backToPlace
+            objectName: "backToPlace"
+            symbol: "undo"
+            // The text stays while it fades out.
+            property string label
+            readonly property string wantedLabel: {
+                if (!lookBack.offered) return label
+                if (lookBack.from.history) return qsTr("Back to History")
+                const time = rail.clock(lookBack.from.position)
+                if (lookBack.from.here) return qsTr("Back to %1").arg(time)
+                const episode = lineSearch.code(lookBack.from.file)
+                return qsTr("Back to %1 · %2").arg(episode.length > 28 ? episode.slice(0, 27) + "…" : episode).arg(time)
+            }
+            onWantedLabelChanged: label = wantedLabel
+            text: label
+            onClicked: playback.goBack()
+        }
+        OverlayPill {
+            id: stayHere
+            objectName: "stayHere"
+            symbol: "close"; Accessible.name: qsTr("Keep watching here")
+            ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: Accessible.name
+            onClicked: playback.stay()
+        }
+    }
     Row {
         id: generationStatus
         objectName: "generationStatus"
         property bool dismissed: true
         readonly property bool running: creation.busy
-        anchors { left: parent.left; bottom: clipStatus.visible ? clipStatus.top : rail.top
+        anchors { left: parent.left; bottom: clipStatus.visible ? clipStatus.top : lookBack.floor
                   leftMargin: root.episodesEdge + (root.compact ? 12 : 24)
-                  bottomMargin: clipStatus.visible ? 8 : root.compact ? 12 : 24 }
+                  bottomMargin: clipStatus.visible ? 8 : lookBack.gap }
         visible: root.loaded && !root.miniPlayer && !root.modalOpen && !toolPopup.visible && !next.visible && (running || !dismissed)
         spacing: 4
         Connections {
@@ -757,8 +823,8 @@ FocusScope {
         onRunningChanged: wake()
         onWaitingChanged: wake()
         anchors { left: parent.left; leftMargin: generationStatus.anchors.leftMargin
-                  bottom: generationStatus.visible ? generationStatus.top : clipStatus.visible ? clipStatus.top : rail.top
-                  bottomMargin: generationStatus.visible || clipStatus.visible ? 8 : root.compact ? 12 : 24 }
+                  bottom: generationStatus.visible ? generationStatus.top : clipStatus.visible ? clipStatus.top : lookBack.floor
+                  bottomMargin: generationStatus.visible || clipStatus.visible ? 8 : lookBack.gap }
         opacity: wanted ? 1 : 0
         visible: opacity > 0
         enabled: wanted
@@ -794,9 +860,9 @@ FocusScope {
         id: clipStatus
         objectName: "clipStatus"
         property bool cancelled: false
-        anchors { left: parent.left; bottom: rail.top
+        anchors { left: parent.left; bottom: lookBack.floor
                   leftMargin: root.episodesEdge + (root.compact ? 12 : 24)
-                  bottomMargin: root.compact ? 12 : 24 }
+                  bottomMargin: lookBack.gap }
         visible: root.loaded && !root.miniPlayer && !clips.editing && !root.modalOpen && (clips.running || !!clips.output || !!clips.error)
         spacing: 4
         OverlayPill {
@@ -839,10 +905,14 @@ FocusScope {
         accent: root.accent
         Connections {
             target: playback
-            function onMediaChanging() {
+            function onMediaChanging(next) {
                 feedback.dismiss()
                 toolPopup.close()
-                if (!episodes.item?.openingEpisode) root.showEpisodes = false
+                // The drawer stays for the file chosen there, and for the one a look-up goes back to.
+                if (!next || (episodes.item?.chosen !== next && lookBack.from.path !== next)) root.showEpisodes = false
+                if (episodes.item) episodes.item.chosen = ""
+                // A look-up that began in History goes back to the same search.
+                home.returning = !next && !!lookBack.from.history
                 navigation.close()
                 downloads.close()
                 whatsNew.close()
@@ -858,6 +928,19 @@ FocusScope {
                               target / playback.duration, nav.chapterTitle(target))
             }
         }
+    }
+    // Says which file is opening while its drive takes its time. It leaves the place to any other notice.
+    FeedbackCard {
+        id: openingCard
+        objectName: "openingCard"
+        leftInset: root.episodesEdge
+        compact: root.compact
+        accent: root.accent
+        symbol: "playCircle"
+        message: playback.openingName ? qsTr("Opening %1…").arg(playback.openingName) : ""
+        shown: playback.openingName.length > 0 && !feedback.shown && !home.visible && !root.miniPlayer
+        // Older versions of Qt can't announce it.
+        onMessageChanged: if (openingCard.message && Accessible.announce) Accessible.announce(openingCard.message)
     }
     Binding {
         target: prefs; property: "floatingControls"
@@ -916,7 +999,7 @@ FocusScope {
         enabled: Qt.platform.os !== "osx" && !root.keysBlocked
         onActivated: root.Window.window.close()
     }
-    Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    QuitKey {}
     Shortcut { sequence: "Ctrl+E"; enabled: root.loaded && !root.compact && !root.keysBlocked && !next.visible; onActivated: root.showEpisodes = !root.showEpisodes }
     Shortcut { objectName: "togglePlayback"; sequence: "F8"; autoRepeat: false; enabled: root.canControl; onActivated: playback.togglePause() }
     Keys.onPressed: event => {

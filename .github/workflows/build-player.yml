@@ -25,8 +25,9 @@ jobs:
       matrix:
         os: ${{ fromJSON(inputs.platforms) }}
     # GitHub gives up on a Mac job after about 15 minutes without a free runner.
-    # mac-fallback.yml then reruns it, and reruns use a paid Blacksmith Mac.
-    runs-on: ${{ matrix.os == 'macos-15' && github.run_attempt > 1 && 'blacksmith-6vcpu-macos-15' || matrix.os }}
+    # mac-fallback.yml then reruns it. Reruns wait for a GitHub Mac again, unless the
+    # repository variable MAC_RETRY_RUNNER names another one, such as blacksmith-6vcpu-macos-15.
+    runs-on: ${{ matrix.os == 'macos-15' && github.run_attempt > 1 && vars.MAC_RETRY_RUNNER || matrix.os }}
     timeout-minutes: 60
     env:
       # The 90-second playback soak runs on main and tags, not on pull requests.
@@ -128,8 +129,8 @@ jobs:
               test -s /usr/share/icons/hicolor/512x512/apps/player.png
               test -s /usr/share/player/NotoSansCJK-Regular.ttc
               test -x /usr/bin/player-audio-thumbnailer
-              /usr/bin/player-whisper --version
-              /usr/bin/player-translate --version
+              /usr/bin/player-whisper --version | grep -F "(CPU: "
+              /usr/bin/player-translate --version | grep -F "(CPU: "
               grep -Fq llama.cpp /usr/share/doc/player/copyright
               grep -Fq whisper.cpp /usr/share/doc/player/copyright
               grep -Fq cld2 /usr/share/doc/player/copyright
@@ -141,6 +142,7 @@ jobs:
               test ! -e /usr/bin/player-audio-thumbnailer
               test ! -e /usr/bin/player-whisper
               test ! -e /usr/bin/player-translate
+              test ! -e /usr/lib/player
               test ! -e /usr/share/thumbnailers/player-audio.thumbnailer
               test ! -e /usr/share/applications/player.desktop
               test ! -e /usr/share/nautilus-python/extensions/player_emblem.py

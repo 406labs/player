@@ -300,13 +300,31 @@ static int repeats() {
     return 0;
 }
 
+// A thread that doesn't wait for its program any longer leaves it to another.
+static int moves() {
+    MediaProcess *process = nullptr;
+    const std::unique_ptr<QThread> thread(QThread::create([&] {
+        process = new MediaProcess;
+        process->start("/bin/sh", script("sleep 0.3; echo late; exit 3"));
+        process->moveToThread(QCoreApplication::instance()->thread());
+    }));
+    thread->start();
+    CHECK(thread->wait() && process->state() == QProcess::Running);
+    const std::unique_ptr<MediaProcess> owner(process);
+    Log log;
+    follow(*process, log);
+    CHECK(until([&] { return process->state() == QProcess::NotRunning; }));
+    CHECK(log.events == "rf" && log.output == "late\n" && log.code == 3);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     CHECK(!pthread_atfork(countFork, nullptr, nullptr));
     // The event loop opens files of its own on first use.
     CHECK(run("/usr/bin/true", {}, false).events == "f");
     const int before = openFiles();
-    if (behaves(false) || behaves(true) || channels(false) || channels(true) || inherits() || stops() || repeats()) return 1;
+    if (behaves(false) || behaves(true) || channels(false) || channels(true) || inherits() || stops() || repeats() || moves()) return 1;
     // Worker threads have no event loop.
     int result = 1;
     pthread_t thread;

@@ -3,10 +3,13 @@
 #include <QFutureWatcher>
 #include <QCache>
 #include <QQuickImageProvider>
+#include <QSet>
 #include <QThreadPool>
 #include <QTimer>
 #include <QObject>
 #include <QVariant>
+#include "DriveQuestion.h"
+#include "PlaybackStore.h"
 #include "Volumes.h"
 #include <atomic>
 #include <functional>
@@ -34,6 +37,8 @@ class History final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList groups READ groups NOTIFY changed)
     Q_PROPERTY(bool empty READ empty NOTIFY changed)
+    // The video the Play/Pause key continues with. While it's gone, History notices when it comes back.
+    Q_PROPERTY(QString followed MEMBER followed)
     Q_PROPERTY(QString removedName READ removedName NOTIFY removalChanged)
     Q_PROPERTY(QString folderName READ folderName NOTIFY folderChanged)
     Q_PROPERTY(QVariantMap records READ records NOTIFY folderChanged)
@@ -44,11 +49,21 @@ public:
     static QStringList folderFiles(const QDir &directory);
     QStringList playbackFiles(const QFileInfo &current, QStringList files, bool audio) const;
     void opened(const QString &path, double duration, int bookmarkCount, const QString &chapter,
-                bool audio, const QString &trackTitle, const QString &artist);
+                bool audio, const QString &trackTitle, const QString &artist, const Volume &volume);
+    // Finds the drive of a folder. That waits for the drive, so it's for another thread.
+    std::function<Volume(const QString &)> volumeFinder() const { return volumeAt; }
+    // Shows the episodes of a file's folder as they are, without counting the file as watched.
+    void enter(const QString &path);
     void updateProgress(const QString &path, double position, double duration, int bookmarkCount = 0,
                         const QString &chapter = {});
     QVariantList groups() const;
     bool empty() const { return entries.isEmpty(); }
+    // The entry of the video that was open last, or empty. Its file can be gone by now.
+    QVariantMap lastVideo() const;
+    // The files of all video entries.
+    QStringList videos() const;
+    // A file's entry, or empty.
+    QVariantMap entry(const QString &path) const;
     QString removedName() const { return removalName; }
     QString folderName() const { return activeFolder.isEmpty() ? QString() : QDir(activeFolder).dirName(); }
     QVariantMap records() const { return episodeRecords; }
@@ -63,19 +78,24 @@ public:
     Q_INVOKABLE void undoRemoval();
     Q_INVOKABLE void clear();
     Q_INVOKABLE void clearType(bool audio);
-    Q_INVOKABLE bool reveal(const QString &folder) const;
-    // May return true before the file manager answers. revealFailed() follows if nothing opened.
-    Q_INVOKABLE bool revealFile(const QString &path);
+    // revealFailed() follows if nothing opened.
+    Q_INVOKABLE void reveal(const QString &folder) { reveal(folder, [this] { emit revealFailed(); }); }
+    void reveal(const QString &folder, const std::function<void()> &failed);
+    Q_INVOKABLE void revealFile(const QString &path);
     Q_INVOKABLE bool matches(const QString &text, const QString &query) const;
     Q_INVOKABLE QVariantMap progress(double position, double duration) const;
     // Asks for the folder's new location and reattaches its History there.
     Q_INVOKABLE void locate(const QString &folder);
     // Looks at a folder again, such as after one of its files failed to open.
     void recheck(const QString &folder);
+    // Whether a folder is being read or its card doesn't have the result yet, so nothing can continue there.
+    bool loading(const QString &folder) const {
+        return unannounced.contains(folder) || (folders.contains(folder) && folders[folder].loading);
+    }
     // While History is on screen, notice drives being plugged in or unplugged.
     Q_INVOKABLE void setWatching(bool enabled);
-    // Points History at a moved folder that holds at least one of its files.
-    bool relocate(const QString &from, const QString &to);
+    // Points History at a moved folder if that holds at least one of its files, and tells whether it does.
+    void relocate(const QString &from, const QString &to, const std::function<void(bool)> &done);
     // Tests replace the mounted volumes. An empty source restores the system's.
     void setVolumes(std::function<QList<Volume>()> source = {});
 signals:
@@ -88,9 +108,13 @@ private:
     void persist();
     void removeMatching(const QString &name, const std::function<bool(const QVariantMap &)> &matches);
     void forgetRemoval();
+    void move(const QString &from, const QString &to, const QVariantMap &volume, const QHash<QString, PlaybackRecord> &records);
     void scan(const QString &folder);
+    // Lets the cards hear of a folder that has been read.
+    void announce(const QString &folder);
     void watchMounts();
     void pollMounts();
+    QString missing() const;
     QHash<QString, bool> folderTypes(const QString &folder, QStringList *bookmarked = nullptr) const;
     struct Section {
         QStringList files;
@@ -106,14 +130,20 @@ private:
         unsigned revision = 0;
     };
     QHash<QString, Folder> folders;
-    bool scanUpdatePending = false;
+    // Folders that have been read, until the cards hear of it.
+    QSet<QString> unannounced;
     bool needsProgress = false;
     QVariantList entries;
     QList<QPair<int, QVariant>> removed;
     QString removalName;
     QTimer removalTimer, mountTimer;
     QString mounts;
-    QFutureWatcher<QString> *mountPoll = nullptr;
+    // The drives, and which file is back.
+    struct Poll { QString mounts, returned; };
+    QFutureWatcher<Poll> *mountPoll = nullptr;
+    DriveQuestion revealing;
+    DriveQuestions relocating;
+    QString followed, returned;
     int quietPolls = 0;
     bool watching = false;
     std::function<QList<Volume>()> volumes = mountedVolumes;

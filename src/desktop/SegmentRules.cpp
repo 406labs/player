@@ -66,6 +66,15 @@ void separate(QList<Segment> &segments) {
     }
 }
 
+Span roomFor(const QList<Span> &segments, int which) {
+    Span room{-1e9,1e9};
+    for (int i = 0; i < segments.size(); ++i) {
+        if (i < which) room.first = qMax(room.first,segments[i].second);
+        if (i > which) room.second = qMin(room.second,segments[i].first);
+    }
+    return room;
+}
+
 bool accepted(const QString &path, const Episode &episode, Kind kind, double seconds, const QList<Vote> &votes) {
     if (seconds < shortest) return false;
     const bool brief = seconds < longEnough;

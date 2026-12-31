@@ -6,7 +6,9 @@ Button {
     property string symbol: ""
     property bool primary: false
     property bool selected: false
-    readonly property color ink: primary ? ui.accentInk : selected ? ui.accent : ui.text
+    // Without a frame of its own, for a button inside a field.
+    property bool plain: false
+    readonly property color ink: primary ? ui.accentInk : selected ? ui.accent : plain ? ui.muted : ui.text
     implicitWidth: Math.max(28, label.implicitWidth + (text ? 18 : 0))
     implicitHeight: 28
     focusPolicy: Qt.TabFocus
@@ -14,9 +16,9 @@ Button {
     background: Rectangle {
         radius: 7
         color: button.primary ? ui.accent : button.down ? ui.track :
-               button.selected ? Qt.rgba(ui.accent.r, ui.accent.g, ui.accent.b, .13) : button.hovered ? ui.field : ui.surface(.025)
+               button.selected ? Qt.rgba(ui.accent.r, ui.accent.g, ui.accent.b, .13) : button.hovered ? ui.field : button.plain ? "transparent" : ui.surface(.025)
         border.color: button.visualFocus ? ui.text : button.selected ? ui.accent :
-                      button.primary ? "transparent" : ui.track
+                      button.primary || button.plain ? "transparent" : ui.track
     }
     contentItem: Item {
         Row {

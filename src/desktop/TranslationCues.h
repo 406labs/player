@@ -9,6 +9,7 @@ public:
     bool read(const QByteArray &source);
     // What each cue says, to find out which language it's in.
     QStringList lines() const;
+    const QList<SubtitleCue> &times() const { return cues; }
     // These cues stay as they are, and aren't sent to be translated.
     void keep(const QList<bool> &cues) { kept = cues; }
     QByteArray request() const;

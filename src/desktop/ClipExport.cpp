@@ -1,6 +1,6 @@
 #include "ClipExport.h"
 #include "Playback.h"
-#include <QDesktopServices>
+#include "History.h"
 #include <QFileDialog>
 #include <QRegularExpression>
 #include <cmath>
@@ -11,9 +11,11 @@ QVariantMap selectedAudio(const Playback &player) {
         if (track.toMap().value("selected").toBool()) return track.toMap();
     return {};
 }
+QString unusable() { return ClipExport::tr("Could not use the folder for clips. Choose another in Settings."); }
 }
 
-ClipExport::ClipExport(Playback &player) : player(player) {
+ClipExport::ClipExport(Playback &player)
+    : player(player), run([this](const QString &problem, ClipFolder folder) { finish(problem, std::move(folder)); }) {
     connect(&player, &Playback::changed, this, &ClipExport::availabilityChanged);
     connect(&player, &Playback::tracksChanged, this, &ClipExport::availabilityChanged);
     connect(&player.navigation, &Navigation::bookmarksChanged, this, &ClipExport::availabilityChanged);
@@ -25,52 +27,10 @@ ClipExport::ClipExport(Playback &player) : player(player) {
     });
     previewTimer.setInterval(30);
     connect(&previewTimer, &QTimer::timeout, this, &ClipExport::updatePreview);
-    connect(&process, &MediaProcess::readyReadStandardOutput, this, [this] {
-        if (phase != Export) return;
-        while (process.canReadLine()) {
-            const auto line = process.readLine();
-            watch.progress(line);
-            if (!line.startsWith("out_time_us=")) continue;
-            const bool last = runs.isEmpty();
-            const double span = last ? qMax(end() - start(), job.scanEnd) : end() - start();
-            const double part = qBound(0., line.mid(12).toDouble() / 1000000 / span, 1.);
-            const double next = finished + ((last ? .99 : soundShare) - finished) * part;
-            if (next <= progress) continue;
-            progress = next;
-            emit progressChanged();
-        }
+    connect(&run, &ClipRun::progressed, this, [this](double now) {
+        progress = now;
+        emit progressChanged();
     });
-    connect(&process, &MediaProcess::readyReadStandardError, this, [this] {
-        log = (log + process.readAllStandardError()).right(2000);
-    });
-    connect(&process, &MediaProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error != QProcess::FailedToStart) return;
-#ifdef Q_OS_LINUX
-        log = tr("FFmpeg could not start. Install FFmpeg with your package manager and try again.").toUtf8();
-#else
-        log = tr("FFmpeg could not start. Check that it is installed.").toUtf8();
-#endif
-        finish(false);
-    });
-    connect(&process, &MediaProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
-        const bool success = code == 0 && status == QProcess::NormalExit;
-        if (!cancelling && !stuck && (phase != Export || (success && !runs.isEmpty()))) return next(success);
-        finish(success);
-    });
-    checkLimit.setSingleShot(true);
-    checkLimit.setInterval(5000);
-    connect(&checkLimit, &QTimer::timeout, &process, &MediaProcess::kill);
-    connect(&watch, &ClipWatch::stuck, this, [this] {
-        stuck = true;
-        process.kill();
-    });
-}
-
-ClipExport::~ClipExport() {
-    if (running()) {
-        cancel();
-        process.waitForFinished();
-    }
 }
 
 bool ClipExport::canExport() const {
@@ -187,9 +147,9 @@ void ClipExport::quickExport(const QString &range, int mode, const QString &fold
     quick = true;
     const int index = int(job.modes().indexOf(ClipFormat::Mode(mode)));
     // Keep the media when the subtitle track on screen can't be saved as SRT.
-    if (index < 0 || !QDir().mkpath(folder) ||
+    if (index < 0 ||
         !(apply(job.name, index, selectedSubtitle) || (selectedSubtitle && apply(job.name, index, 0)))) {
-        if (error.isEmpty()) error = tr("Could not use the folder for clips. Choose another in Settings.");
+        if (error.isEmpty()) error = unusable();
         quick = false;
         emit changed();
         return;
@@ -452,88 +412,97 @@ void ClipExport::exportTo(const QString &directory, QString name, int mode, int 
 }
 
 void ClipExport::launch(const QString &directory) {
-    staging = std::make_unique<JobFolder>(QDir(directory).filePath(".player-clip-XXXXXX"));
-    if (!staging->isValid()) {
-        error = tr("Could not create a folder for this clip. %1").arg(staging->errorString());
-        staging.reset();
-        emit changed();
-        return;
-    }
-    cancelling = false;
-    log.clear();
     progress = 0;
-    emit progressChanged();
-    emit changed();
-    emit availabilityChanged();
-    job.lead = 0;
-    job.steadyQuality = stuck = false;
-    phase = CheckEncoder;
-    process.start("ffmpeg", ClipFormat::encoderCheck());
-    watch.start();
-    checkLimit.start();
-}
-
-void ClipExport::next(bool success) {
-    checkLimit.stop();
-    const auto printed = process.readAllStandardOutput();
-    if (phase == CheckEncoder) job.steadyQuality = success ? ClipFormat::needsSteadyQuality(printed) : ClipFormat::steadyByDefault;
-    if (phase != Export) {
-        const bool found = phase == CheckKeyframe && ClipFormat::foundKeyframe(printed);
-        phase = !found && job.extendLead() ? CheckKeyframe : Export;
-        if (phase == Export) runs = job.exports(QDir(staging->path()));
-        finished = 0;
-    } else finished = soundShare;
-    log.clear();
-    process.start("ffmpeg", phase == CheckKeyframe ? job.keyframeCheck() : runs.takeFirst());
-    watch.start();
-}
-
-void ClipExport::finish(bool success) {
-    if (!running()) return;
-    watch.stop();
-    checkLimit.stop();
-    if (cancelling) error = tr("Export cancelled.");
-    else if (stuck) error = tr("Could not export the clip. FFmpeg stopped responding. Try a slightly different start or end.");
-    else if (!success) error = tr("Could not export the clip. %1").arg(QString::fromUtf8(log).trimmed());
-    else if (!job.subtitle.isEmpty()) {
-        const QString kind = job.styled ? ".ass" : ".srt";
-        QFile input(staging->filePath(".subtitle-source" + kind)), text(staging->filePath(job.name + kind));
-        if (!input.open(QFile::ReadOnly)) error = input.errorString();
+    struct Ready {
+        QString error;
+        ClipFormat job;
+        ClipFolder folder;
+    };
+    asking.ask([job = job, directory, quick = quick] {
+        Ready ready{{}, job, {}};
+        if (quick && !QDir().mkpath(directory)) ready.error = unusable();
         else {
-            const auto source = input.readAll();
-            auto srt = job.styled ? timing.retimeAss(source, start(), end()) : timing.retimeSrt(source, start(), end());
-            if (!job.copySrt && !job.styled) srt = ClipFormat::withoutFonts(srt);
-            // A one-click export keeps its media when no line falls in its range.
-            if (srt.isEmpty() && quick) {
-                if (!input.remove()) error = tr("Could not save the clip’s subtitles.");
-                job.subtitle.clear();
-            } else if (srt.isEmpty()) error = tr("No subtitles in this selection. Choose a different range or No subtitles.");
-            else if (!input.remove() || !text.open(QFile::WriteOnly | QFile::NewOnly) ||
-                     text.write(srt) != srt.size() || !text.flush())
-                error = tr("Could not save the clip’s subtitles.");
+            // A one-click export keeps its media when the file with the subtitles is gone.
+            if (quick && !QFileInfo(job.subtitle).isFile()) {
+                ready.job.subtitle.clear();
+                ready.job.scanEnd = 0;
+            }
+            ready.error = ready.job.missing();
         }
-    }
-    if (error.isEmpty()) {
-        output = job.publish(*staging);
-        if (output.isEmpty()) error = tr("Could not save all exported files. Check the folder and available disk space.");
-        else progress = 1;
-    }
-    staging.reset();
+        if (!ready.error.isEmpty()) return ready;
+        ready.folder.reset(new JobFolder(QDir(directory).filePath(".player-clip-XXXXXX")));
+        if (!ready.folder->isValid()) ready.error = tr("Could not create a folder for this clip. %1").arg(ready.folder->errorString());
+        return ready;
+    }, [this](Ready ready) {
+        if (!ready.error.isEmpty()) return end(ready.error);
+        job = ready.job;
+        // An FFmpeg that can't start may report that by the time this returns.
+        run.start(job, std::move(ready.folder));
+        report();
+    });
+    if (asking.waiting()) report();
+}
+
+void ClipExport::finish(const QString &problem, ClipFolder made) {
+    if (!problem.isEmpty()) return end(problem);
+    struct Saved { QString error, output; };
+    asking.ask([job = job, timing = timing, quick = quick, folder = std::shared_ptr<JobFolder>(std::move(made))]
+               (const DriveQuestion::Wanted &wanted) mutable {
+        Saved saved;
+        auto &error = saved.error;
+        if (!job.subtitle.isEmpty()) {
+            const QString kind = job.styled ? ".ass" : ".srt";
+            QFile input(folder->filePath(".subtitle-source" + kind)), text(folder->filePath(job.name + kind));
+            if (!input.open(QFile::ReadOnly)) error = input.errorString();
+            else {
+                const auto source = input.readAll();
+                auto srt = job.styled ? timing.retimeAss(source, job.range.start, job.range.end)
+                                      : timing.retimeSrt(source, job.range.start, job.range.end);
+                if (!job.copySrt && !job.styled) srt = ClipFormat::withoutFonts(srt);
+                // A one-click export keeps its media when no line falls in its range.
+                if (srt.isEmpty() && quick) {
+                    if (!input.remove()) error = tr("Could not save the clip’s subtitles.");
+                    job.subtitle.clear();
+                } else if (srt.isEmpty()) error = tr("No subtitles in this selection. Choose a different range or No subtitles.");
+                else if (!input.remove() || !text.open(QFile::WriteOnly | QFile::NewOnly) ||
+                         text.write(srt) != srt.size() || !text.flush())
+                    error = tr("Could not save the clip’s subtitles.");
+            }
+        }
+        // It can have been cancelled meanwhile.
+        if (error.isEmpty() && wanted) {
+            saved.output = job.publish(*folder);
+            if (saved.output.isEmpty()) error = tr("Could not save all exported files. Check the folder and available disk space.");
+        }
+        folder.reset();
+        return saved;
+    }, [this](const Saved &saved) { end(saved.error, saved.output); });
+}
+
+void ClipExport::end(const QString &problem, const QString &saved) {
+    error = problem;
+    output = saved;
+    if (!saved.isEmpty()) progress = 1;
     quick = false;
     if (job.source != player.mediaPath() && editing) toggle();
+    report();
+}
+
+void ClipExport::report() {
     emit progressChanged();
     emit changed();
     emit availabilityChanged();
 }
 
 void ClipExport::cancel() {
-    if (!running()) return;
-    cancelling = true;
-    process.kill();
+    run.cancel();
+    if (!asking.waiting()) return;
+    asking.drop();
+    end(tr("Export cancelled."));
 }
 
 void ClipExport::reveal() const {
-    if (!output.isEmpty()) QDesktopServices::openUrl(QUrl::fromLocalFile(output));
+    if (!output.isEmpty()) player.history.reveal(output, [] {});
 }
 
 void ClipExport::dismiss() {

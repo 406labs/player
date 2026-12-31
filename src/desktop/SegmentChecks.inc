@@ -114,6 +114,65 @@
             segments->receive(known(11, 18), false);
             segments->skip();
             if (!until("the button goes to the better end", [&] { return player.position >= 18; }) || player.position > 18.5) return false;
+            // While it shows, no better times take it away: neither an end that has passed nor a start that is still to come.
+            for (const bool settled : {false, true}) {
+                if (!opened(13)) return false;
+                bool shown = true;
+                QObject button;
+                QObject::connect(segments, &Segments::activeChanged, &button, [&] { shown = shown && segments->active() == 4; });
+                const auto marks = [&](double from, double to) {
+                    const auto range = segments->ranges().value(1).toMap();
+                    return segments->active() == 4 && range["start"].toDouble() == from && range["end"].toDouble() == to;
+                };
+                segments->receive(known(12, 15), true);
+                shown = segments->active() == 4;
+                segments->receive(known(12, 12.5), settled);
+                const bool ended = marks(12, 15);
+                // These come while it waits, and count as soon as playback gets there.
+                segments->receive(known(13.5, 15.5), settled);
+                const bool starts = marks(12, 15);
+                player.togglePause();
+                if (!until("the better times count once playback is there", [&] { return player.position > 13.6; })) return false;
+                const bool moved = marks(13.5, 15.5);
+                segments->receive(known(13.5, 13.55), settled);
+                const bool stayed = marks(13.5, 15.5) && shown;
+                player.seek(16.5);
+                if (!until("they count as well once playback has left", [&] { return player.position > 16.5 && segments->active() == 0; })) return false;
+                if (const auto range = segments->ranges().value(1).toMap(); !ended || !starts || !moved || !stayed || range["end"].toDouble() != 13.55) {
+                    qCritical() << "FAIL a button that shows stays" << settled << ended << starts << moved << stayed << segments->ranges();
+                    return false;
+                }
+            }
+            // Automatic skipping goes to the end that is known when it starts. Whatever comes right before or after that, it
+            // skips once and never goes back.
+            for (const bool settled : {false, true})
+                for (const auto &better : {std::pair(known(12.5, 15.5), known(12, 14)), std::pair(known(13, 15), known(12.5, 17)),
+                                           std::pair(known(12, 14.5), known(13, 16))}) {
+                    const auto &before = better.first, &after = better.second;
+                    if (!opened(11.5)) return false;
+                    segments->receive(known(12, 15), true);
+                    segments->receive(before, settled);
+                    const auto to = before[1].span;
+                    segments->setProperty("autoBreak", true);
+                    {
+                        // The first moment after the skip.
+                        QObject listener;
+                        QObject::connect(&player, &Playback::indicatorRequested, &listener, [&] {
+                            QMetaObject::invokeMethod(segments, [&] { segments->receive(after, settled); }, Qt::QueuedConnection);
+                        });
+                        player.togglePause();
+                        if (!until("a break is skipped with its latest times", [&] { return player.position >= to.second; })) return false;
+                    }
+                    if (!until("playback goes on after it", [&] { return player.position > 17.5; })) return false;
+                    segments->setProperty("autoBreak", false);
+                    int jumps = 0;
+                    bool back = false;
+                    for (int i = 1; i < times.size(); ++i) { jumps += times[i] > times[i-1] + 1; back |= times[i] < times[i-1]; }
+                    if (jumps != 1 || back) {
+                        qCritical() << "FAIL better times around a skip don't repeat it" << settled << to << jumps << back << times;
+                        return false;
+                    }
+                }
             // Better times can move a segment over the middle of the one next to it, which was skipped or dismissed.
             // That stays with the one it was meant for.
             if (!opened(9)) return false;
@@ -295,6 +354,14 @@
                     segments->active() == 0 && feedbackMessage->property("text") == "Intro skipped";
             })) return false;
             {
+                // A failure says which programs still run. On GitHub's Windows runner, FFmpeg can do its work and then
+                // never end (#405).
+                auto &plainUntil = until;
+                auto until = [&](const char *name, auto passed) {
+                    if (plainUntil(name, passed)) return true;
+                    for (const auto &line : stillRunning()) qCritical().noquote() << line;
+                    return false;
+                };
                 // With a store, it also prepares the episode after this one.
                 const auto file = QFileInfo(originalFile).dir().filePath("Pair/Pair S01E0%1.mkv");
                 QTemporaryDir store;

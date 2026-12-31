@@ -29,6 +29,13 @@ int main(int argc, char **argv) {
     CHECK(cues.render(QByteArray(response).replace("「¿Listo?」", "Dice「Hola」hoy"), "es", {})
           .contains("Dice «Hola» hoy"));
     CHECK(cues.render("[]", "es", {}).isEmpty());
+    // Lines that aren't translated keep their line breaks and their style.
+    cues.keep({true, false, true});
+    CHECK(cues.request() == R"([["Yes!","Let's go."]])");
+    CHECK(cues.render(R"([["¡Sí!","Vamos."]])", "es", {}) == "1\n00:00:01,500 --> 00:00:02,500\n<i>Are you\nready?</i>\n\n"
+        "2\n00:00:02,000 --> 00:00:04,000\n– ¡Sí!\n– Vamos.\n\n3\n00:00:05,000 --> 00:00:06,000\n{\\an8}Go.\n\n");
+    CHECK(cues.render(response, "es", {}).isEmpty());
+    cues.keep({});
     CHECK(cues.render(R"([["x"],["y"],["z"]])", "es", {}).isEmpty());
     CHECK(cues.render(R"([["x"],["y","z"],["x\n\n1 --> 2"]])", "es", {}).isEmpty());
     CHECK(cues.render(R"([["x"],["y","z"],["{\\an8}z"]])", "es", {}).isEmpty());

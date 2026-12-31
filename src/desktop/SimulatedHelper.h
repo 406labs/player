@@ -55,19 +55,29 @@ int simulate() {
         CHECK(writeFile(report, lowPriority() ? "low" : "normal"));
     const auto digest = QCryptographicHash::hash(readFile(job["model"].toString()), QCryptographicHash::Sha256).toHex();
     const bool translate = job["action"] == "translate";
-    std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"%s\"}\n", translate ? "index" : "turbo");
+    std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"%s\"}\n",
+                qPrintable(translate ? QStringLiteral("index") : job["family"].toString("turbo")));
     if (job["action"] == "probe") {
+        if (mode == "wait-probe") QThread::sleep(beyondPatience);
         std::printf("{\"event\":\"done\",\"digest\":\"%s\"}\n", digest.constData());
         return 0;
     }
+    // Says that a job started, for tests that count them.
+    if (const auto log = qEnvironmentVariable("PLAYER_TEST_LOG"); !log.isEmpty()) {
+        QFile file(log);
+        CHECK(file.open(QFile::Append) && file.write(translate ? "t" : "w") == 1);
+    }
     std::puts(R"({"event":"progress","pass":1,"percent":20})");
+    // The second line is in Spanish.
+    const bool others = !translate && mode.startsWith("mixed") && job["several"].toBool();
+    if (others) std::puts("{\"event\":\"checking\",\"percent\":50}\n{\"event\":\"part\",\"language\":\"es\",\"percent\":40}");
     std::fflush(stdout);
-    if (mode == (translate ? "wait-translate" : "wait")) QThread::sleep(beyondPatience);
+    if (translate ? mode.endsWith("wait-translate") : mode == "wait") QThread::sleep(beyondPatience);
     // Holds the job until the test says so.
-    if (const auto gate = qEnvironmentVariable("PLAYER_TEST_GATE"); !translate && !gate.isEmpty())
+    if (const auto gate = qEnvironmentVariable(translate ? "PLAYER_TEST_TRANSLATE_GATE" : "PLAYER_TEST_GATE"); !gate.isEmpty())
         for (int i = 0; i < patience * 100 && !QFile::exists(gate); ++i) QThread::msleep(10);
     if (translate) {
-        if (mode == "fail-translate") {
+        if (mode.endsWith("fail-translate")) {
             std::puts(R"({"event":"error","reason":"decode"})");
             return 1;
         }
@@ -86,8 +96,22 @@ int simulate() {
         std::puts(R"({"event":"error","reason":"language","likely":"ja"})");
         return 1;
     }
+    if (others) {
+        // Each step comes on its own, and the last one twice, as when the parts didn't work out.
+        for (const char *step : {R"("part","language":"es","percent":90)", R"("speakers","percent":80)", R"("speakers","percent":10)"}) {
+            std::printf("{\"event\":%s}\n", step);
+            std::fflush(stdout);
+            QThread::msleep(50);
+        }
+        CHECK(writeFile("result.srt", "1\n00:00:00,500 --> 00:00:01,000\nTest.\n\n2\n00:00:01,200 --> 00:00:01,700\nPrueba.\n\n"));
+        CHECK(writeFile("languages.json", R"([[1100,1800,"es"]])"));
+        std::printf("{\"event\":\"done\",\"language\":\"%s\",\"others\":[\"es\"]}\n", qPrintable(job["language"].toString()));
+        return 0;
+    }
     CHECK(writeFile("result.srt", "1\n00:00:00,500 --> 00:00:01,000\nTest.\n\n"));
-    const auto language = job["language"] == "auto" ? QStringLiteral("es") : job["language"].toString();
+    // Unless someone insists on a language, the label only says where to start.
+    const bool other = job["language"] == "auto" || (mode == "mislabeled" && job["several"].toBool());
+    const auto language = other ? QStringLiteral("es") : job["language"].toString();
     std::printf("{\"event\":\"done\",\"language\":\"%s\"}\n", qPrintable(language));
     return 0;
 }

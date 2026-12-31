@@ -1,10 +1,10 @@
 #pragma once
 // Lets a test run itself again as a Player that crashes during a job, and then clean up as the next start does.
 #include "JobFolder.h"
+#include "Quitting.h"
 #include "TestWait.h"
 #include <QDir>
 #include <QProcess>
-#include <cstdlib>
 
 namespace {
 // Whether this is the copy that crashes. Call it before the job starts.
@@ -16,7 +16,7 @@ bool willCrash() {
 // Ends the program once its job has a folder, without any cleaning up. False if it never gets one.
 bool crashDuringJob() {
     if (!waitUntil([] { return !QDir(JobFolder::notes).isEmpty(); }, {})) return false;
-    std::_Exit(0);
+    Quitting::end(0);
 }
 
 // Whether the copy's folder stayed on disk and the next start removes it. Scratch is an empty folder for its files.
@@ -33,7 +33,12 @@ bool removedAfterCrash(const QString &scratch, const QString &name) {
     copy.setProcessEnvironment(environment);
     copy.setProcessChannelMode(QProcess::ForwardedChannels);
     copy.start(QCoreApplication::applicationFilePath(), QCoreApplication::arguments().mid(1));
-    if (!copy.waitForFinished(patience * 1000) || copy.exitStatus() != QProcess::NormalExit || copy.exitCode()) return false;
+    if (!copy.waitForFinished(patience * 1000)) {
+        qCritical() << "The copy hasn't ended:" << copy.errorString();
+        for (const auto &line : whereStuck(copy.processId())) qCritical().noquote() << "  " << line;
+        return false;
+    }
+    if (copy.exitStatus() != QProcess::NormalExit || copy.exitCode()) return false;
     const auto left = QDir(notes).entryList(QDir::Files);
     QFile note(notes + "/" + left.value(0));
     if (left.size() != 1 || !note.open(QFile::ReadOnly)) return false;

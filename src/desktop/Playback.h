@@ -1,7 +1,11 @@
 #pragma once
+#include "AudioDecoder.h"
 #include "AudioEqualizer.h"
 #include "DelayedSettings.h"
+#include "DriveQuestion.h"
+#include "DriveStream.h"
 #include "Loudness.h"
+#include "MediaFile.h"
 #include "PlaybackStore.h"
 #include "Navigation.h"
 #include "SleepTimer.h"
@@ -11,6 +15,7 @@
 #include <QQuickImageProvider>
 #include <QMutex>
 #include <QCache>
+#include <QHash>
 #include <QSet>
 #include <QElapsedTimer>
 #include <QTemporaryDir>
@@ -57,10 +62,15 @@ class Playback : public QObject {
     Q_PROPERTY(QStringList aspectRatios MEMBER aspectRatios CONSTANT)
     Q_PROPERTY(int aspectIndex MEMBER aspectIndex NOTIFY changed)
     Q_PROPERTY(QString nextFile MEMBER nextFile NOTIFY completionChanged)
+    Q_PROPERTY(QString continuation MEMBER continuation NOTIFY continuationChanged)
+    Q_PROPERTY(bool keyContinues MEMBER keyContinues NOTIFY continuationChanged)
     Q_PROPERTY(QString videoPolicy READ videoPolicy WRITE setVideoPolicy NOTIFY policyChanged)
     Q_PROPERTY(QString audioPolicy READ audioPolicy WRITE setAudioPolicy NOTIFY policyChanged)
     Q_PROPERTY(QString error MEMBER error NOTIFY changed)
     Q_PROPERTY(QString outputNotice READ outputNotice NOTIFY outputNoticeChanged)
+    Q_PROPERTY(bool draggedOpens MEMBER draggedOpens NOTIFY draggedOpensChanged)
+    // The file being opened, once that has taken a second. A drive that answers is faster.
+    Q_PROPERTY(QString openingName MEMBER openingName NOTIFY openingNameChanged)
     Q_PROPERTY(double position MEMBER position NOTIFY changed)
     Q_PROPERTY(double duration MEMBER duration NOTIFY changed)
     Q_PROPERTY(bool paused MEMBER paused NOTIFY changed)
@@ -76,6 +86,8 @@ class Playback : public QObject {
     Q_PROPERTY(int secondSubtitleId READ secondSubtitleId NOTIFY tracksChanged)
     Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
     Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY speedChanged)
+    // While looking something up: the file and position to go back to, or empty.
+    Q_PROPERTY(QVariantMap lookedFrom READ lookedFrom NOTIFY lookUpChanged)
     Q_PROPERTY(QString speedText READ speedText NOTIFY speedChanged)
     Q_PROPERTY(double audioDelay MEMBER audioDelay NOTIFY changed)
     Q_PROPERTY(double subtitleDelay MEMBER subtitleDelay NOTIFY changed)
@@ -114,6 +126,11 @@ public:
     void setRememberAspect(bool enabled);
     Q_INVOKABLE void chooseAspect(int index);
     QString nextFile;
+    // The video that the system's Play/Pause key opens from History. Empty while the key does nothing there.
+    QString continuation;
+    // The setting for that, which also shows the window when the key starts a video, and on macOS lets the key
+    // open Player.
+    bool keyContinues = false;
     ~Playback() override;
     // The player of the open file. Crossfade moves audio files between players.
     mpv_handle *handle() const { return active->client.get(); }
@@ -126,6 +143,31 @@ public:
     void fail(QString message);
     Q_INVOKABLE void open(const QString &path);
     Q_INVOKABLE void openAt(const QString &path, double seconds);
+    // The file that's open, or History, stays until the drive has answered. Then opened runs, unless the file can't be
+    // opened or another one was chosen meanwhile.
+    void openAt(const QString &path, double seconds, const std::function<void()> &opened);
+    // Runs before someone leaves the open file for another one or for History, with what leaves it. True when that has to
+    // wait for an answer. Files that end or fail by themselves don't ask.
+    std::function<bool(const std::function<void()> &leave)> askToLeave;
+    // Whether a file was chosen whose drive hasn't answered yet.
+    bool opening() const { return choosing.waiting(); }
+    QString openingName;
+    // The file is shorter than its saved place, so mpv's first picture comes from its end and not from where it opens.
+    bool pictureHidden = false;
+    // Shows a place, such as a line that was found in another episode. History, the place saved for that file and
+    // automatic skips stay out of it until the viewer keeps watching there.
+    Q_INVOKABLE void lookUp(const QString &path, double seconds);
+    // Returns to where the first look-up began.
+    Q_INVOKABLE void goBack();
+    // Keeps watching here instead.
+    Q_INVOKABLE void stay();
+    bool lookingUp() const { return lookUpFrom.has_value(); }
+    QVariantMap lookedFrom() const;
+    // Seconds of a file that someone who only looks something up wouldn't watch. Tests don't wait as long.
+    double enoughToStay = 120;
+    // Whether this file is opening, or has so little read ahead that nobody else should use the drive. It asks mpv for
+    // the next call.
+    bool starving();
     Q_INVOKABLE void showHistory();
     Q_INVOKABLE void reveal();
     // The time to mark or save. Right after a pause, position is still the last time mpv showed.
@@ -138,12 +180,14 @@ public:
     // Either can be dismissed.
     QString outputNotice() const;
     Q_INVOKABLE void dismissOutputNotice();
-    void save();
+    // A jump close to the end that nobody waited for counts when the file is left, unless the file is known to end early.
+    void save(bool leaving = false);
     Q_INVOKABLE void chooseFile();
     // The smoke test answers for the system's file dialog.
     std::function<QString()> mediaChooser;
-    // Whether dropping these opens media: one file, of a kind Player knows.
-    Q_INVOKABLE bool canOpen(const QList<QUrl> &urls) const;
+    // Finds out whether dropping these opens media: one file that can be read, of a kind Player knows.
+    Q_INVOKABLE void lookAtDragged(const QList<QUrl> &urls);
+    bool draggedOpens = false;
     Q_INVOKABLE void openDroppedFile(const QUrl &url);
     Q_INVOKABLE void openEpisode(int index);
     Q_INVOKABLE void stepEpisode(int direction);
@@ -162,12 +206,14 @@ public:
     Q_INVOKABLE void adjustSpeed(int steps, bool fine) { setSpeed(speed() + steps * (fine ? .1 : 1.)); }
     Q_INVOKABLE void toggleMute() { setVolume(level ? 0 : unmuted); }
     Q_INVOKABLE void chooseSubtitles();
-    Q_INVOKABLE bool addSubtitles(const QString &path);
+    Q_INVOKABLE void addSubtitles(const QString &path) { addSubtitles(path, {}); }
+    // Then says whether that worked. Nothing is said once another file opens.
+    void addSubtitles(const QString &path, const std::function<void(bool)> &added);
     const PlaybackRecord &playbackRecord() const { return record; }
-    bool attachGenerated(const GeneratedSubtitle &track, bool select);
+    void attachGenerated(const GeneratedSubtitle &track, bool select, const GeneratedSubtitle::Attached &done);
     // Whether this video is open, or opening.
-    bool isOpen(const QString &video) const { return !file.isEmpty() && QFileInfo(file) == QFileInfo(video); }
-    // Adds new subtitles to the open video without switching to them.
+    bool isOpen(const QString &video) const;
+    // Adds new subtitles that are usable to the open video, without switching to them.
     bool keepGenerated(const GeneratedSubtitle &track);
     Q_INVOKABLE void toggleSubtitles();
     Q_INVOKABLE void togglePause();
@@ -212,6 +258,8 @@ signals:
     void subtitleLineChanged();
     void audioDelayEdited(double previous);
     void changed();
+    void draggedOpensChanged();
+    void openingNameChanged();
     void previewChanged();
     void frameRequested();
     void folderChanged();
@@ -222,15 +270,22 @@ signals:
     // Explicit actions and automatic power profile changes share the playback card.
     void indicatorRequested(QString symbol, QString text, double progress);
     void seekRequested(double target, bool forward);
-    void mediaChanging();
+    // Next is the file that follows, or empty without one.
+    void mediaChanging(const QString &next);
     void mediaReady();
+    // The open file has the tracks and the choices that were saved with it.
+    void tracksRestored();
     void progressSaved(const QString &path, int percent);
     void policyChanged();
     void completionChanged();
+    void continuationChanged();
     void outputNoticeChanged();
     void restoreWindow();
+    void lookUpChanged();
 private:
     struct Deck {
+        // Reads its files. It outlives the client.
+        std::unique_ptr<DriveStream> files;
         std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> client{mpv_create(), mpv_terminate_destroy};
         // Reads the time for a mark. It has its own events, so waiting for one here leaves the client's alone.
         std::unique_ptr<mpv_handle, decltype(&mpv_destroy)> reader{nullptr, mpv_destroy};
@@ -240,18 +295,37 @@ private:
         qint64 requested = -1, started = -1;
         // Fade edits whose events are still to come.
         int edits = 0;
-        // Whether this player is paused, by the last request while mpv has yet to answer any.
-        bool paused = true;
+        // Who paused this player: nobody, Player with its last request, or mpv by itself, as at the end of a file. Only a
+        // request to play starts it again.
+        enum class Pause { None, Asked, Own } pause = Pause::Asked;
+        bool paused() const { return pause != Pause::None; }
+        // Requests that mpv has yet to answer.
         int pauses = 0;
+        // To step, mpv plays until the next frame shows and then pauses. A seek makes it forget that pause, and a start
+        // before it is undone by it. So the pause Player asked for goes ahead of either again.
+        void repeatPause() const;
         bool ended = false;
+        // Since when mpv's time stands still, and how much of the file played like that before its end. A picture that
+        // stays on screen, as at the end of a screen recording or a slide show, has a single time.
+        // mpv sets how long it stays when it appears, so a later change of speed makes no difference.
+        QElapsedTimer still;
+        double stillSpeed = 1, stood = 0;
+        void showed(double speed) { still.start(); stillSpeed = speed; }
+        // mpv found nothing to show or play after a seek and went on to the end by itself. Its time is then the length.
+        bool wentOn = false;
         // No sound output opened, so mpv plays into its null output.
         bool outputLost = false;
         bool wantsNull = false;
+        // The tracks this player had selected last, and whether they have changed since its latest seek.
+        QByteArray selection;
+        bool tracksSwitched = false;
+        // mpv got the place to start from with the file, and hasn't settled there yet.
+        bool startGiven = false;
     };
     // The next track, loaded and paused in a silent player.
     struct Next {
         Deck *deck;
-        QString path;
+        MediaFile file;
         double start = 0, duration = 0, length = 0;
         // What the fades were made for.
         double ending = 0;
@@ -265,6 +339,7 @@ private:
         bool fading = false;
     };
     struct Tracks {
+        QByteArray selection;
         QVariantList audio, subtitles;
         QString audioKey, subtitleKey, secondKey;
         bool video = false, cover = false, rendered = false, secondRendered = false;
@@ -275,10 +350,16 @@ private:
     // Null when mpv can't start another player.
     Deck *addDeck();
     // mpv's result: negative when the file can't be loaded.
-    int loadInto(Deck &deck, const QString &path, const QByteArray &options, const QByteArray &audio = "auto");
+    int loadInto(Deck &deck, const QString &path, const QByteArray &options, double start = 0, const QByteArray &audio = "auto");
+    // The place someone asked for, or else the saved one. 0 is the beginning.
+    double openingPlace() const { return requestedStart >= 0 ? requestedStart : record.resumePosition(); }
+    void openingLanded();
     // Before 0.42, mpv closes a file without a picture when it can't decode the first audio
-    // track. This opens it again with one it can, and returns false when there is none.
-    bool openAnotherTrack();
+    // track. This opens it again with one it can, and gives up when there is none.
+    void openAnotherTrack(int error);
+    // Back to History, because of mpv's error.
+    void giveUp(int error);
+    void closeFile();
     void silence(Deck &deck);
     void handleOther(Deck &deck, const mpv_event &event);
     // A read that waits for mpv can block the window for hundreds of milliseconds while a file opens.
@@ -297,6 +378,7 @@ private:
     void cueNext(double left);
     void uncueNext();
     void dropNext();
+    bool blendHeld() const;
     void updateBlend();
     bool endKnown();
     bool endFound = false, estimatedLength = false;
@@ -308,7 +390,12 @@ private:
     void endBlend();
     void protectBlend(bool reorder);
     void useFirstDeck();
-    void beginFile(const QString &path);
+    // Asks its drive about a file, and goes on if it can be opened.
+    void find(const QString &path, const std::function<void(const MediaFile &)> &found);
+    void openFound(const MediaFile &found, double seconds, const std::function<void()> &opened);
+    // For what someone does. Nothing asks about opening the same file again.
+    void leave(const QString &next, const std::function<void()> &go);
+    void beginFile(const MediaFile &found);
     // The file about to open, if any. A measurement of any other file stops.
     void resetMedia(const QString &opening = {});
     bool rememberAspect = false;
@@ -317,8 +404,15 @@ private:
     QString audioTitle, audioArtist, audioCover;
     void clearCompletion();
     void finishPlayback();
+    // Saves the place, and goes on to what follows unless the file ended early.
+    void endReached(bool early);
+    // Looks, silently, whether the file has anything near its end. A whole one does, even if a jump there found nothing.
+    void checkEnd(double target);
+    void endChecked(bool whole);
+    bool checkingEnd = false;
     void applyTiming(bool audio, const QString &key);
     void restoreTracks();
+    void chooseTracks();
     int externalTrack(const QString &path) const;
     void stepFrame(bool back);
     // mpv seeks to the current frame when the decoder changes back. Its restart counts once mpv has
@@ -336,14 +430,21 @@ private:
     QTimer resumeTimeout;
     // Whether the viewer has playback paused.
     bool pausedNow() const;
+    // Whether somebody paused it. A file finishes only while it's meant to play, and otherwise stays at its end.
+    bool waitsForPlay() const;
+    void waitAtEnd();
     bool atEnd() const;
     QByteArray savedDecoder;
     bool backstepAfterRestart = false;
     // False when mpv can't decode the audio track. The one that was playing then plays on.
     bool selectTrack(bool audio, int id);
+    // mpv's result. Without an id, mpv plays none.
+    int switchTrack(const char *property, int id);
     // Whether mpv has a video track or cover selected, which keeps a file open without sound.
     bool showsPicture() const;
     bool decoderStarts(int id) const;
+    // What FFmpeg found in the files with sound, while mpv could close this one for want of a decoder.
+    QHash<QString, QList<AudioStream>> streams;
     // Selects, remembers and announces the viewer's choice.
     bool pickTrack(bool audio, int id);
     void announceUndecodable(const QVariantMap &track);
@@ -377,7 +478,6 @@ private:
     bool setSecondTrack(int id);
     bool clipEditing = false;
     bool completed = false;
-    unsigned scanId = 0;
     void seekTo(double seconds, bool forward, bool feedback = true);
     // How far mpv is with the latest seek. Each one has a number, so an answer to an earlier one is ignored.
     // While a seek is underway, a call that waits for mpv can hold up this thread until mpv gives up on
@@ -388,16 +488,45 @@ private:
     void seekAnswered(const mpv_event &event);
     void askForPosition();
     void askIfEnded(Deck &deck);
-    void positionChanged(double seconds);
+    // An answer is to askForPosition(), and to the latest seek. Anything else is a report mpv sent by itself.
+    void positionChanged(double seconds, bool answer = false);
     // The time playback has reached, or the last one known during a seek.
     double exactPosition();
     // Set from a pause until position has the time mpv stopped at.
     bool pausing = false;
-    void observePosition(double seconds);
+    void observePosition(double seconds, bool answer);
+    // What mpv gives as its time isn't always a place in the file. Until it has something to show or play after a seek,
+    // that's the time it was sent to, and without anything there the file's length.
+    bool played(double seconds) const;
+    // mpv's time, unless a seek is underway or nothing was played there.
+    std::optional<double> readTime();
+    void reach(double seconds);
+    // What mpv gets for a target. No picture or sound is a millionth of a second beside it, so it can't be mistaken for one.
+    double seekTime(double target) const;
+    double sentTo = -1;
+    // The last place that was shown or heard, or negative without one. After a jump, position is only its target until
+    // mpv has shown or played something from there.
+    double reached = -1;
+    bool unproven = false;
+    // Whether playback goes on from wherever the jump ends up.
+    bool playOn = false;
+    // Where the file turned out to stop before its stated length, or negative.
+    double cutAt = -1;
+    // Nothing was found near its stated end.
+    bool endMissing = false;
+    // Negative without a place that is known.
+    double placeToSave(bool leaving) const;
     bool seekInProgress() const { return scrubbing || seekTimeout.isActive(); }
     void cancelScrubAndSeek();
     void previewScrub();
-    QTimer seekTimeout, scrubTimer;
+    // What openingName waits for.
+    QString awaited;
+    int awaitedParts = 0;
+    QTimer openingDelay;
+    void awaitOpening(const QString &path);
+    void finishOpening();
+    void setOpeningName(const QString &name);
+    QTimer seekTimeout, scrubTimer, landingTimer;
     QTimer texturesTimeout;
     double interpolationThreshold = .01;
     QElapsedTimer lastScrubSeek;
@@ -407,6 +536,21 @@ private:
     bool scrubbing = false, resumeAfterScrub = false, scrubForward = true;
     bool holding = false, resumeAfterHold = false;
     double requestedStart = -1;
+    struct LookUp {
+        // Without a file, it began in History.
+        QString file;
+        double position = 0;
+        // How much of the file here has played.
+        double watched = 0;
+    };
+    std::optional<LookUp> lookUpFrom;
+    // Where a look-up goes back to that leaves the file. It can take a while until the other one opens.
+    LookUp left;
+    LookUp wayBack(bool leaving);
+    void setLookUp(std::optional<LookUp> value);
+    // Tells History that this file is the one that is watched.
+    void enterHistory();
+    bool lowCache = false;
     int previousIndex = -1, nextIndex = -1;
     TVmaze *ordering = nullptr;
     void updateOrder();
@@ -444,6 +588,12 @@ private:
     void placeSleepFade();
     void removeSleepFade();
     void openAdjacent(int direction);
+    void openEpisode(int index, const std::function<void()> &opened);
+    // For a worker that asks mpv.
+    std::shared_ptr<mpv_handle> newClient() const;
+    // Old is what the record had for it before.
+    void attachGenerated(const GeneratedSubtitle &track, const GeneratedSubtitle &old, bool select, const GeneratedSubtitle::Attached &done);
+    bool showGenerated(const GeneratedSubtitle &track, const GeneratedSubtitle &old, bool select);
     Tracks listTracks(const mpv_node &tracks) const;
     void readTracks(const mpv_node &tracks);
     int level = 80, unmuted = 80;
@@ -455,6 +605,7 @@ private:
     void drain();
     void load();
     void startPreview(bool draft);
+    void decoded(const QByteArray &data);
     void showPreview(qint64 usec, const QImage &image, bool draft = false);
     void command(const QStringList &arguments);
     const bool headless;
@@ -484,10 +635,18 @@ private:
     double silentFrom = 0;
     PreviewImages *images;
     QString file;
+    // What its drive said about it when it opened. The record is only current until then.
+    MediaFile media;
+    // The file to open, the one to blend into, this file's tracks, and its folder.
+    DriveQuestion choosing, dragging, following, restoring, scanning;
+    // Subtitles to load, and screenshots.
+    DriveQuestions adding, capturing;
+    // How often the viewer has chosen subtitles.
+    int subtitleChoices = 0;
     bool ready = false;
     QCache<qint64, QImage> thumbnails{48};
     QTimer refine;
-    MediaProcess decoder;
+    MediaProcess *decoder = nullptr;
     bool decodingDraft = false;
     double demuxerStart = 0, framesPerSecond = 0;
     qint64 desiredUsec = -1, decodingUsec = -1;

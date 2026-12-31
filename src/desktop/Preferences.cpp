@@ -135,6 +135,7 @@ Preferences::Preferences(Playback &player) : player(player) {
     previews = settings.value("previews", true).toBool();
     rememberAspect = settings.value("rememberAspect", false).toBool();
     player.setRememberAspect(rememberAspect);
+    keyContinues = settings.value("keyContinues", false).toBool();
     rememberAudioChoice = TrackPreferences::remembers(true);
     rememberSubtitleChoice = TrackPreferences::remembers(false);
     subtitleFont = settings.value("subtitleFont", "sans-serif").toString();
@@ -166,6 +167,7 @@ Preferences::Preferences(Playback &player) : player(player) {
         settings.setValue("previews", previews);
         settings.setValue("rememberAspect", rememberAspect);
         this->player.setRememberAspect(rememberAspect);
+        settings.setValue("keyContinues", keyContinues);
         settings.setValue("rememberVolume", rememberVolume);
         settings.setValue("rememberAudioChoice", rememberAudioChoice);
         settings.setValue("rememberSubtitleChoice", rememberSubtitleChoice);
@@ -289,8 +291,10 @@ int Preferences::subtitleSearchLanguage() const {
     return index < 0 ? SubtitleLanguage::index("en") : index;
 }
 
-QString Preferences::screenshotFolder() const {
+QString Preferences::screenshotFolder() {
     if (customScreenshotFolder()) return screenshotOverride;
+    // It can change at any time, so every look asks anew.
+    if (looking.waiting()) return usualScreenshots;
     QStringList candidates;
 #ifdef Q_OS_MACOS
     if (auto value = CFPreferencesCopyAppValue(CFSTR("location"), CFSTR("com.apple.screencapture"))) {
@@ -310,15 +314,22 @@ QString Preferences::screenshotFolder() const {
     const auto pictures = QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
     if (!pictures.isEmpty()) candidates << QDir(pictures).filePath("Screenshots") << pictures;
     candidates << QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
-    for (const auto &path : candidates) {
-        const QFileInfo folder(path);
-        if (folder.isAbsolute() && folder.isDir() && folder.isWritable()) return QDir::toNativeSeparators(path);
-    }
-    return QDir::toNativeSeparators(QDir::homePath());
+    looking.ask([candidates] {
+        for (const auto &path : candidates) {
+            const QFileInfo folder(path);
+            if (folder.isAbsolute() && folder.isDir() && folder.isWritable()) return QDir::toNativeSeparators(path);
+        }
+        return QDir::toNativeSeparators(QDir::homePath());
+    }, [this](const QString &found) {
+        if (std::exchange(usualScreenshots, found) == found) return;
+        // Whoever reads it right now gets the new one anyway.
+        QMetaObject::invokeMethod(this, &Preferences::screenshotFolderChanged, Qt::QueuedConnection);
+    });
+    return usualScreenshots;
 }
 
 void Preferences::chooseScreenshotFolder() {
-    const auto folder = QFileDialog::getExistingDirectory(nullptr, tr("Choose screenshot folder"), screenshotFolder());
+    const auto folder = QFileDialog::getExistingDirectory(nullptr, tr("Choose screenshot folder"), DriveQuestion::startFolder(screenshotFolder()));
     if (!folder.isEmpty()) setScreenshotFolder(folder);
 }
 
@@ -337,7 +348,7 @@ QString Preferences::clipFolder() const {
 }
 
 void Preferences::chooseClipFolder() {
-    const auto folder = QFileDialog::getExistingDirectory(nullptr, tr("Choose clip folder"), clipFolder());
+    const auto folder = QFileDialog::getExistingDirectory(nullptr, tr("Choose clip folder"), DriveQuestion::startFolder(clipFolder()));
     if (!folder.isEmpty()) setClipFolder(folder);
 }
 
@@ -354,7 +365,7 @@ void Preferences::restoreVideo() {
     quality = 0;
     emit qualityChanged();
     previews = true;
-    rememberAspect = false;
+    rememberAspect = keyContinues = false;
     player.setVideoPolicy("ask");
     emit playbackChanged();
 }

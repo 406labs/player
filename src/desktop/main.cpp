@@ -1,5 +1,6 @@
 #include "AppIcon.h"
 #include "Profile.h"
+#include "Quitting.h"
 #include "Playback.h"
 #include "AudioVisualizer.h"
 #include "DesktopMedia.h"
@@ -12,8 +13,11 @@
 #include "Preferences.h"
 #include "FinderTracking.h"
 #include "OnlineSubtitles.h"
+#include "OpenSubtitles.h"
 #include "LanguageDownload.h"
+#include "LineSearch.h"
 #include "LocalTranscription.h"
+#include "MediaExtraction.h"
 #include "MediaTypes.h"
 #include "SubtitleBatch.h"
 #include "WhisperProtocol.h"
@@ -29,6 +33,7 @@
 #include "Updates.h"
 #include "ReleaseNotes.h"
 #include "WindowsIntegration.h"
+#include "QuitKey.h"
 #include "SingleInstance.h"
 #include "WindowPlacement.h"
 #ifdef Q_OS_MACOS
@@ -519,6 +524,9 @@ int main(int argc, char **argv) {
     args.addOption({"soak", "Repeat the headless playback stress test for at least this many seconds.", "seconds"});
     args.addOption({"benchmark", "Measure event-driven headless playback after a four-second warmup.", "seconds"});
     args.addOption({"settings", "Open Settings at launch."});
+#ifdef Q_OS_MACOS
+    args.addOption({"continue-last", "Continue the last video, like the Play/Pause key when it opens Player."});
+#endif
     if (dev) args.addOption({"copy-release-profile", "Replace Player Dev's settings and history with a copy of Player's."});
     args.addOption({"capture", "Save a smoke-test frame to this path.", "png"});
     args.addPositionalArgument("media", "Local media file.", "[media]");
@@ -679,6 +687,8 @@ int main(int argc, char **argv) {
 #ifdef Q_OS_LINUX
     LinuxAppearance linuxAppearance;
 #endif
+    // Runs after everything below has stopped its programs.
+    const auto removeFiles = qScopeGuard([] { MediaExtraction::removeFiles(500); });
     // Destroy mpv after the Quick window and before releasing the GL context.
     auto *images = new PreviewImages;
     TVmaze tvmaze;
@@ -687,6 +697,9 @@ int main(int argc, char **argv) {
     player.attachTVmaze(tvmaze);
     // A shorter minute for trying the sleep timer without waiting.
     if (const int minute = qEnvironmentVariableIntValue("PLAYER_QT_SLEEP_MINUTE_MS"); minute > 0) player.sleep.setMinute(minute);
+    // A drive that takes this long to answer about each file, for trying what Player shows meanwhile.
+    if (const int delay = qEnvironmentVariableIntValue("PLAYER_QT_DRIVE_DELAY_MS"); delay > 0)
+        DriveQuestion::asking = [delay] { QThread::msleep(delay); };
     OnlineSubtitles onlineSubs(player, smoke);
     Preferences preferences(player);
     FinderTracking finder(player, smoke);
@@ -702,9 +715,6 @@ int main(int argc, char **argv) {
     if (smoke && qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST") == "fixture")
         testHelper = app.applicationDirPath() + "/local-transcription-tests";
     TranscriptionModels transcriptionModels(modelNetwork, smoke ? settings.filePath("models") : Profile::models(), testHelper);
-    const auto attach = [&](const GeneratedSubtitle &track, bool select) { return player.attachGenerated(track, select); };
-    LocalTranscription transcription(transcriptionModels, player.playbackRecord(), attach,
-        testHelper, smoke ? settings.filePath("transcriptions") : QString());
     auto translator = WhisperProtocol::executable("player-translate");
     if (smoke && qEnvironmentVariable("PLAYER_QT_TRANSLATION_TEST") == "fixture") {
         translator = app.applicationDirPath() + "/local-translation-tests";
@@ -718,37 +728,63 @@ int main(int argc, char **argv) {
     TranscriptionModels languageModels(modelNetwork, smoke ? settings.filePath("models/Languages") : Profile::models() + "/Languages", {},
                                        ModelCatalog::languages());
     LanguageDownload languageDetector(languageModels);
-    LocalTranslation translation(translationModels, player.playbackRecord(), attach, translator,
-                                 smoke ? settings.filePath("translations") : QString(), [&] { return languageDetector.detector(); });
     SubtitleTurn turn;
-    SubtitleCreation creation(transcription, translation, transcriptionModels, translationModels, {}, &turn);
     // The open video's record is in use, so its new subtitles go through the player.
-    const auto keep = [&](const QString &video, const GeneratedSubtitle &track) {
-        return player.isOpen(video) ? player.keepGenerated(track) : SubtitleQueue::store(video, track);
+    const auto keep = [&](const QString &video, const GeneratedSubtitle &track, const PlaybackRecord &saved) {
+        return player.isOpen(video) ? player.keepGenerated(track) : SubtitleQueue::store(video, track, saved);
     };
     const auto detector = [&] { return languageDetector.detector(); };
-    SubtitleQueue subtitleQueue(transcriptionModels, translationModels, turn, {keep, {}, testHelper, translator,
-        smoke ? settings.filePath("transcriptions") : QString(), smoke ? settings.filePath("translations") : QString(), detector});
+    const SubtitleWork::Programs programs{testHelper, translator, smoke ? settings.filePath("transcriptions") : QString(),
+                                          smoke ? settings.filePath("translations") : QString(), detector};
+    SubtitleQueue subtitleQueue(transcriptionModels, translationModels, turn, {keep, {}, programs});
+    OpenSubtitles openSubtitles(player, subtitleQueue, transcriptionModels, translationModels, turn, programs);
     SubtitleBatch subtitleBatch(subtitleQueue, transcriptionModels, translationModels, detector,
                                 [](const QString &video) { return TVmaze::parse(video)["name"].toString(); });
-    QObject::connect(&player, &Playback::mediaChanging, &translation, &LocalTranslation::clear);
-    const auto setSource = [&] {
-        translation.setSource(player.mediaPath(), player.subtitleTracks);
-        transcription.setSource(player.mediaPath(), player.hasVideo, player.duration, player.audioTracks, player.startTime());
-        creation.setMedia(player.mediaPath(), player.hasVideo, player.audioTracks, player.subtitleTracks);
-    };
-    QObject::connect(&player, &Playback::mediaChanging, &transcription, &LocalTranscription::clear);
     // What the user started comes before what Player prepares on its own. Quitting stops an export, which still says so
     // when the two others are already gone, so this stops listening before any of them goes.
     QObject jobs;
-    const auto setBusy = [&] { segments.setBusy(exporter.running() || creation.busy() || subtitleQueue.active()); };
+    const auto setBusy = [&] { segments.setBusy(exporter.running() || openSubtitles.work().creation.busy() || subtitleQueue.active()); };
     QObject::connect(&exporter, &ClipExport::changed, &jobs, setBusy);
-    QObject::connect(&creation, &SubtitleCreation::changed, &jobs, setBusy);
+    QObject::connect(&openSubtitles, &OpenSubtitles::changed, &jobs, setBusy);
     QObject::connect(&subtitleQueue, &SubtitleQueue::changed, &jobs, setBusy);
-    QObject::connect(&player, &Playback::mediaChanging, &creation, &SubtitleCreation::clear);
-    QObject::connect(&player, &Playback::subtitleChosen, &creation, &SubtitleCreation::subtitleChosen);
-    QObject::connect(&player, &Playback::tracksChanged, &transcription, setSource);
-    QObject::connect(&player, &Playback::mediaReady, &transcription, setSource);
+    // Playback comes first, then what the user started and Skip Intro. The search only reads what is left over.
+    const auto pace = [&] {
+        if (player.starving()) return LineSearch::Pace::Wait;
+        return segments.working() || exporter.running() || openSubtitles.work().creation.busy() || subtitleQueue.active() ? LineSearch::Pace::Rest : LineSearch::Pace::Free;
+    };
+    const auto cache = HistoryStills::folder();
+    LineSearch lineSearch({cache.isEmpty() ? QString() : QFileInfo(cache).path() + "/episode-lines",
+                           [&](const QString &name, const QString &query) { return history.matches(name, query); }, TVmaze::parse, pace});
+    // The same for all shows in History. Nobody reads hundreds of files because of the first letters of a name.
+    LineSearch::Setup everywhere{cache.isEmpty() ? QString() : QFileInfo(cache).path() + "/episode-lines", {}, TVmaze::parse, pace};
+    everywhere.eager = false;
+    everywhere.perShow = 3;
+    LineSearch historyLines(everywhere);
+    const auto keepText = [&] {
+        lineSearch.setHistory(history.videos());
+        historyLines.setHistory(history.videos());
+    };
+    keepText();
+    QObject::connect(&history, &History::changed, &lineSearch, keepText);
+    const auto listEpisodes = [&] {
+        // While another file opens, the list stays.
+        if (player.mediaPath().isEmpty()) return;
+        lineSearch.setEpisodes(QFileInfo(player.mediaPath()).absolutePath(), player.episodes);
+        lineSearch.recheck();
+    };
+    QObject::connect(&player, &Playback::folderChanged, &lineSearch, listEpisodes);
+    QObject::connect(&player, &Playback::mediaReady, &lineSearch, listEpisodes);
+    QObject::connect(&player, &Playback::tracksChanged, &lineSearch, [&] {
+        for (const auto &track : std::as_const(player.subtitleTracks))
+            if (track.toMap()["selected"].toBool()) lineSearch.setLanguage(track.toMap()["lang"].toString());
+        // There can be new ones among them.
+        lineSearch.recheck();
+    });
+    QObject::connect(&player, &Playback::subtitleTimingChanged, &lineSearch, &LineSearch::recheck);
+    QObject::connect(&subtitleQueue, &SubtitleQueue::listed, &lineSearch, &LineSearch::recheck);
+    QObject::connect(&subtitleQueue, &SubtitleQueue::listed, &historyLines, &LineSearch::recheck);
+    // Files can have changed while History was closed, and its cards read their folders again.
+    QObject::connect(&history, &History::changed, &historyLines, &LineSearch::recheck);
     // Headless runs never register with the desktop or query file associations.
     const bool desktop = !smoke && app.platformName() != "offscreen" && app.platformName() != "minimal";
     if (desktop && WindowsIntegration::supported()) {
@@ -778,7 +814,6 @@ int main(int argc, char **argv) {
 #ifdef Q_OS_LINUX
     engine.rootContext()->setContextProperty("linuxAppearance", &linuxAppearance);
 #endif
-    QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit);
     engine.addImageProvider("frames", images);
     auto *stills = new HistoryStills;
     engine.addImageProvider("history", stills);
@@ -787,6 +822,10 @@ int main(int argc, char **argv) {
     // Drain it after the window closes, while Qt's JPEG plugin is still loaded.
     const auto drainStills = qScopeGuard([stills] { stills->shutdown(); });
     std::unique_ptr<QQuickWindow> window(offscreen ? new QQuickWindow(control.get()) : new QQuickWindow);
+    QObject::connect(&engine, &QQmlEngine::quit, &app, [&window] {
+        QuitKey::leaveField(*window);
+        QCoreApplication::quit();
+    });
     window->setFormat(format);
     if (offscreen) window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(&context));
     window->setMinimumSize({320, 200});
@@ -802,11 +841,18 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("defaultOffer", &defaultOffer);
     engine.rootContext()->setContextProperty("onlineSubs", &onlineSubs);
     engine.rootContext()->setContextProperty("transcriptionModels", &transcriptionModels);
-    engine.rootContext()->setContextProperty("transcription", &transcription);
+    // The interface follows the open video's jobs, which can change places with the queue's.
+    const auto offerJobs = [&] {
+        auto &work = openSubtitles.work();
+        engine.rootContext()->setContextProperty("transcription", &work.transcription);
+        engine.rootContext()->setContextProperty("subtitleTranslation", &work.translation);
+        engine.rootContext()->setContextProperty("creation", &work.creation);
+    };
+    offerJobs();
+    QObject::connect(&openSubtitles, &OpenSubtitles::traded, &engine, offerJobs);
+    engine.rootContext()->setContextProperty("openSubtitles", &openSubtitles);
     engine.rootContext()->setContextProperty("translationModels", &translationModels);
     engine.rootContext()->setContextProperty("languageModels", &languageModels);
-    engine.rootContext()->setContextProperty("subtitleTranslation", &translation);
-    engine.rootContext()->setContextProperty("creation", &creation);
     engine.rootContext()->setContextProperty("subtitleQueue", &subtitleQueue);
     engine.rootContext()->setContextProperty("subtitleBatch", &subtitleBatch);
     engine.rootContext()->setContextProperty("tvmaze", &tvmaze);
@@ -822,6 +868,8 @@ int main(int argc, char **argv) {
     engine.rootContext()->setContextProperty("segments", &segments);
     engine.rootContext()->setContextProperty("subtitleSync", &subtitleSync);
     engine.rootContext()->setContextProperty("secondSubtitles", &secondSubtitles);
+    engine.rootContext()->setContextProperty("lineSearch", &lineSearch);
+    engine.rootContext()->setContextProperty("historyLines", &historyLines);
     engine.rootContext()->setContextProperty("audioWave", &audioWave);
     engine.rootContext()->setContextProperty("clips", &exporter);
     QQmlComponent style(&engine, QUrl("qrc:/InterfaceStyle.qml"));
@@ -833,7 +881,9 @@ int main(int argc, char **argv) {
     auto *ui = qobject_cast<QQuickItem *>(object.get());
     if (!ui) { qCritical().noquote() << component.errorString(); return 2; }
     ui->setParentItem(window->contentItem());
-    DesktopMedia desktopMedia(player, *window, !smoke);
+    DesktopMedia desktopMedia(player, *window, smoke ? nullptr : &DesktopMediaBackend::create);
+    // A media key can leave a video while another app is in front.
+    QObject::connect(&openSubtitles, &OpenSubtitles::askingChanged, &desktopMedia, [&] { if (openSubtitles.asking()) desktopMedia.bringForward(); });
     std::unique_ptr<DesktopMenus> menus;
     if (!smoke) {
         menus = std::make_unique<DesktopMenus>(*window, *ui, player);
@@ -852,6 +902,9 @@ int main(int argc, char **argv) {
     QObject::connect(window.get(), &QWindow::heightChanged, ui, fit);
     if (menuBar) QObject::connect(menuBar.get(), &QQuickItem::heightChanged, ui, fit);
     if (!media.isEmpty()) player.open(media);
+#ifdef Q_OS_MACOS
+    if (args.isSet("continue-last")) desktopMedia.continueLast();
+#endif
     std::unique_ptr<UiWatchdog> watchdog;
     const auto stallLog = qEnvironmentVariable("PLAYER_QT_STALL_LOG");
     if (!stallLog.isEmpty())
@@ -860,14 +913,20 @@ int main(int argc, char **argv) {
     JobFolder::notes = qEnvironmentVariable("PLAYER_QT_JOB_NOTES", smoke ? settings.filePath("jobs") : Profile::jobNotes());
     // Nothing waits for this, not even quitting, because a drive may take long to answer.
     std::thread(JobFolder::removeAbandoned).detach();
-    if (offscreen) return runSmoke(context, surface, *control, *window, *ui, player, args.value("capture"), soakSeconds, benchmark);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &player, [&player] {
         player.settledPosition();
-        player.save();
+        player.save(true);
     });
+    // Everything is saved by now. The next Player may start at once, even while this one is still cleaning up.
+    const auto quit = [&instance](int code) {
+        instance.reset();
+        Quitting::limit(code);
+        return code;
+    };
+    if (offscreen) return quit(runSmoke(context, surface, *control, *window, *ui, player, args.value("capture"), soakSeconds, benchmark));
     shell.showWindow();
     if (args.isSet("settings")) QMetaObject::invokeMethod(ui, "openSettings");
-    if (presentationTest) return runPresentationSmoke(*window, *ui, player);
-    return app.exec();
+    if (presentationTest) return quit(runPresentationSmoke(*window, *ui, player));
+    return quit(app.exec());
 }
 #include "main.moc"

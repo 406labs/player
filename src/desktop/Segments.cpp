@@ -134,8 +134,12 @@ void Segments::assume(const QString &path, const QList<Segment> &known) {
 void Segments::receive(const QList<Segment> &segments, bool settled) {
     latest = segments;
     if (settled && found != segments) {
-        for (const auto &segment : segments) if (!found.contains(segment)) correct(segment);
-        found = segments;
+        auto now = segments;
+        for (auto &segment : now) {
+            if (waits(segment)) segment = playing;
+            else if (!found.contains(segment)) correct(segment);
+        }
+        found = now;
         emit rangesChanged();
     }
     update();
@@ -150,7 +154,7 @@ void Segments::detect() {
     key = next;
     stream = audio.stream;
     const unsigned request = restart();
-    dismissalKey = EpisodeAudio::dismissalKey(path);
+    dismissalKey = EpisodeAudio::dismissalKey(path, player.media.size, player.media.modified);
     const QSettings settings;
     hidden = settings.value(dismissalKey, 0).toInt();
     breaks = settings.value(dismissalKey + "-breaks").toList();
@@ -251,6 +255,11 @@ bool Segments::correct(const Segment &segment) {
     return true;
 }
 
+// Better times never take away a button that shows. They wait until they have it too, or until playback has left the old ones.
+bool Segments::waits(const Segment &segment) const {
+    return current && same(playing, segment) && plays(playing, false) && !plays(segment, false);
+}
+
 void Segments::update() {
     if (delay != player.audioDelay) {
         delay = player.audioDelay;
@@ -264,7 +273,7 @@ void Segments::update() {
     }
     // Only a new mark waits for the others. One that plays doesn't, and neither do better times for one that is there.
     for (const auto &segment : std::as_const(latest)) {
-        if (found.contains(segment)) continue;
+        if (found.contains(segment) || waits(segment)) continue;
         if (!correct(segment)) {
             if (!plays(segment, true)) continue;
             found << segment;
@@ -272,7 +281,7 @@ void Segments::update() {
         std::sort(found.begin(), found.end(), [](const Segment &a, const Segment &b) { return a.span.first < b.span.first; });
         emit rangesChanged();
     }
-    const bool still = player.paused || player.clipEditing || player.abLoop.active() || player.seekInProgress();
+    const bool still = player.paused || player.clipEditing || player.abLoop.active() || player.seekInProgress() || player.lookingUp();
     int kind = 0;
     bool skips = false;
     for (const auto &segment : std::as_const(found)) {

@@ -210,8 +210,11 @@
             qInfo("PASS a language chosen before a blend carries into it");
             if (!play("Gone/1.flac", 3) || !until("the track after it waits", [&] { return text(player.handle(), "af").contains("fadeout"); })) return false;
             // Windows keeps an open file from being removed.
+            bool changed = false;
             if (QFile::remove(music.filePath("Gone/2.flac")) && !until("a track keeps playing when the next one disappears", [&] {
-                return player.position > 6 && player.loaded && player.title == "1.flac" && sounding() == 1 && !text(player.handle(), "af").contains("fade");
+                // The first track can come round again after the next one.
+                changed |= player.title != "1.flac";
+                return !changed && player.position > 6 && player.loaded && sounding() == 1 && !text(player.handle(), "af").contains("fade");
             })) return false;
             {
                 // A loop keeps the next track away, even while only its start is marked.

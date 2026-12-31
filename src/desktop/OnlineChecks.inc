@@ -265,7 +265,7 @@
             QFile old(earlier);
             if (!old.open(QIODevice::WriteOnly) || old.write(file) != file.size()) return false;
             old.close();
-            if (!player.addSubtitles(earlier)) return false;
+            if (!addsSubtitles(player, earlier)) return false;
             if (!until("a subtitle cached from OpenSubtitles still loads", [&] {
                 for (const auto &track : player.subtitleTracks)
                     if (track.toMap()["selected"].toBool() && track.toMap()["title"].toString().contains("opensubtitles-42")) return true;

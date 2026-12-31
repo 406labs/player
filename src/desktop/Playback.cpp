@@ -3,6 +3,7 @@
 #include "AudioDecoder.h"
 #include "Crossfade.h"
 #include "History.h"
+#include "MediaExtraction.h"
 #include "MediaTypes.h"
 #include "TVmaze.h"
 #include "Navigation.h"
@@ -10,8 +11,6 @@
 #include <QDeadlineTimer>
 #include <QCoreApplication>
 #include <QDir>
-#include <QFutureWatcher>
-#include <QtConcurrentRun>
 #include <algorithm>
 #include <QFile>
 #include <QFileDialog>
@@ -39,7 +38,9 @@ static constexpr uint64_t pauseReply = 6;
 static constexpr uint64_t filterReply = 7;
 static constexpr uint64_t backstepReply = 8;
 static constexpr uint64_t endReply = 9;
+static constexpr uint64_t cacheReply = 15;
 static constexpr uint64_t texturesReply = 13;
+static constexpr uint64_t pauseChangedReply = 14;
 // The number of the seek follows in the higher bits.
 static constexpr uint64_t seekReply = 10, positionReply = 11, endedReply = 12;
 // The equalizer's own requests have 13.
@@ -119,6 +120,7 @@ Playback::Deck *Playback::addDeck() {
     deck.equalizer->setVolume(level);
     deck.equalizer->setSound(sound);
     if (mpv_initialize(mpv) < 0) { decks.pop_back(); return nullptr; }
+    deck.files = DriveStream::attach(mpv);
     deck.reader.reset(mpv_create_weak_client(mpv, "reader"));
     // It only wants answers. Events nobody takes would fill its queue.
     for (int event = MPV_EVENT_START_FILE; deck.reader && event <= MPV_EVENT_HOOK; ++event)
@@ -128,7 +130,8 @@ Playback::Deck *Playback::addDeck() {
     mpv_observe_property(mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "video-out-params/aspect", MPV_FORMAT_DOUBLE);
-    mpv_observe_property(mpv, 0, "pause", MPV_FORMAT_FLAG);
+    // With a value, mpv would say nothing when a file ends as it continues, since it's paused before and after.
+    mpv_observe_property(mpv, 0, "pause", MPV_FORMAT_NONE);
     mpv_observe_property(mpv, endReply, "eof-reached", MPV_FORMAT_FLAG);
     mpv_observe_property(mpv, 0, "sub-visibility", MPV_FORMAT_FLAG);
     mpv_observe_property(mpv, 0, "track-list", MPV_FORMAT_NODE);
@@ -183,6 +186,7 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     connect(&sleep, &SleepTimer::changed, this, [this] {
         if (sleepFade && (sleepFade->final ? !sleep.stopsAfterThisFile() : !sleep.expiring())) removeSleepFade();
     });
+    connect(this, &Playback::subtitleChosen, this, [this] { ++subtitleChoices; });
     // The folder can be read before the file says whether it has a picture.
     connect(this, &Playback::mediaReady, this, &Playback::updateFollowing);
     sleepFallback.setSingleShot(true);
@@ -190,13 +194,42 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     volumeRise.setSingleShot(true);
     volumeRise.setTimerType(Qt::PreciseTimer);
     connect(&volumeRise, &QTimer::timeout, this, &Playback::raiseVolume);
+    // Counted in parts, so a busy window doesn't take itself for a slow drive.
+    openingDelay.setInterval(250);
+    connect(&openingDelay, &QTimer::timeout, this, [this] {
+        if (++awaitedParts < 4) return;
+        openingDelay.stop();
+        setOpeningName(QFileInfo(awaited).fileName());
+    });
     seekTimeout.setSingleShot(true);
     seekTimeout.setInterval(3000);
     connect(&seekTimeout, &QTimer::timeout, this, [this] {
+        if (checkingEnd) {
+            // A slow drive can still answer.
+            if (seekState != SeekState::Landed) seekTimeout.start();
+            else endChecked(false);
+            return;
+        }
+        if (atEnd()) {
+            finishPlayback();
+            emit changed();
+            return;
+        }
         // A paused decoder may never send another time-pos after an imprecise seek.
         // A seek mpv never started, as in a stream that can't seek, has nothing left to wait for.
-        if (seekState != SeekState::Started) seekState = SeekState::Landed;
+        if (seekState != SeekState::Started) {
+            seekState = SeekState::Landed;
+            openingLanded();
+        }
         if (!scrubbing) updateEstimate();
+        askForPosition();
+        askIfEnded(*active);
+    });
+    // Right after a seek mpv may not have a time yet, and while it's paused it doesn't report the end.
+    landingTimer.setInterval(50);
+    connect(&landingTimer, &QTimer::timeout, this, [this] {
+        if (!seekTimeout.isActive() || seekState != SeekState::Landed) return landingTimer.stop();
+        if (scrubbing) return;
         askForPosition();
         askIfEnded(*active);
     });
@@ -245,31 +278,10 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
     connect(&refine, &QTimer::timeout, this, [this] {
         if (previewApproximate || previewUsec != desiredUsec) startPreview(false);
     });
-    connect(&decoder, &MediaProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
-        const auto data = decoder.readAllStandardOutput();
-        if (desiredUsec < 0) return;
-        if (decodingFile == file && status == QProcess::NormalExit && code == 0) {
-            const QImage image = QImage::fromData(data);
-            if (!image.isNull()) {
-                if (!decodingDraft) thumbnails.insert(decodingUsec, new QImage(image));
-                // Show intermediate frames during continuous motion. Never replace a cache hit
-                // at the pointer with an older in-flight result.
-                if (previewUsec != desiredUsec || previewApproximate)
-                    showPreview(decodingUsec, image, decodingDraft);
-            }
-        }
-        if (previewUsec == desiredUsec && !previewApproximate) return;
-        if (decodingFile != file || decodingUsec != desiredUsec) startPreview(refine.isActive());
-        else if (decodingDraft && !refine.isActive()) startPreview(false);
-    });
 }
 Playback::~Playback() {
     for (auto *mpv : handles()) mpv_set_wakeup_callback(mpv, nullptr, nullptr);
-    decoder.disconnect(this);
-    if (decoder.state() != QProcess::NotRunning) {
-        decoder.kill();
-        decoder.waitForFinished();
-    }
+    MediaExtraction::stop(decoder);
 }
 void Playback::command(const QStringList &arguments) {
     QList<QByteArray> bytes;
@@ -282,13 +294,16 @@ void Playback::command(const QStringList &arguments) {
 }
 void Playback::saveScreenshot(const QString &folder, bool withSubtitles) {
     if (!loaded || !hasVideo) return;
-    // Let mpv capture the current frame and number repeated shots without overwriting.
-    const char *args[] = {"screenshot", withSubtitles ? "subtitles" : "video", nullptr};
-    const QFileInfo destination(folder);
-    if (!destination.isAbsolute() || !destination.isDir() || !destination.isWritable() ||
-        mpv_set_property_string(handle(), "screenshot-dir", folder.toUtf8().constData()) < 0 ||
-        mpv_command_async(handle(), screenshotReply, args) < 0)
-        fail(tr("Couldn’t save the screenshot. Check the folder in Settings → Video."));
+    capturing.ask([folder] {
+        const QFileInfo destination(folder);
+        return destination.isAbsolute() && destination.isDir() && destination.isWritable();
+    }, [=](bool usable) {
+        // Let mpv capture the current frame and number repeated shots without overwriting.
+        const char *args[] = {"screenshot", withSubtitles ? "subtitles" : "video", nullptr};
+        if (!usable || mpv_set_property_string(handle(), "screenshot-dir", folder.toUtf8().constData()) < 0 ||
+            mpv_command_async(handle(), screenshotReply, args) < 0)
+            fail(tr("Couldn’t save the screenshot. Check the folder in Settings → Video."));
+    });
 }
 void Playback::fail(QString message) { error = std::move(message); emit changed(); }
 void Playback::rendererReady(bool software) {
@@ -305,10 +320,15 @@ void Playback::chooseSubtitles() {
     const QString path = QFileDialog::getOpenFileName(nullptr, tr("Open subtitles"), {}, tr("Subtitles (*.srt *.ass *.ssa *.vtt *.sub)"));
     if (!path.isEmpty()) addSubtitles(path);
 }
-bool Playback::canOpen(const QList<QUrl> &urls) const {
-    if (urls.size() != 1 || !urls.first().isLocalFile()) return false;
+void Playback::lookAtDragged(const QList<QUrl> &urls) {
+    const auto answer = [this](bool opens) {
+        if (std::exchange(draggedOpens, opens) != opens) emit draggedOpensChanged();
+    };
+    dragging.drop();
+    answer(false);
+    if (urls.size() != 1 || !urls.first().isLocalFile()) return;
     const QFileInfo info(urls.first().toLocalFile());
-    return info.isFile() && info.isReadable() && History::supportsMedia(info);
+    if (History::supportsMedia(info)) dragging.ask([info] { return info.isFile() && info.isReadable(); }, answer);
 }
 void Playback::openDroppedFile(const QUrl &url) {
     if (!url.isLocalFile()) return;
@@ -321,23 +341,46 @@ void Playback::openDroppedFile(const QUrl &url) {
     }
     open(path);
 }
-bool Playback::addSubtitles(const QString &path) {
-    if (!loaded) { fail(tr("Open media before adding subtitles.")); return false; }
-    const QFileInfo info(path);
-    if (!info.isFile() || !info.isReadable()) { fail(tr("Cannot read %1").arg(path)); return false; }
-    const QString canonical = info.canonicalFilePath();
-    const auto name = canonical.toUtf8();
-    const char *args[] = {"sub-add", name.constData(), "select", nullptr};
-    if (mpv_command(handle(), args) < 0) { fail(tr("Cannot load subtitles from %1").arg(path)); return false; }
-    mpv_set_property_string(handle(), "sub-visibility", "yes");
-    refreshTracks();
-    emit subtitleChosen();
-    if (!record.externalSubtitles.contains(canonical)) record.externalSubtitles.append(canonical);
-    record.subtitleKey = subtitleKey;
-    for (const auto &entry : std::as_const(subtitleTracks))
-        if (entry.toMap()["selected"].toBool()) TrackPreferences::remember(false, entry.toMap());
-    save();
-    return true;
+// mpv reads the file before it answers, so only a thread that can wait for the drive asks. By then, another file can be
+// open, and nobody wants it any more.
+static bool addTrack(const std::shared_ptr<mpv_handle> &client, const DriveQuestion::Wanted &wanted, const QString &path, const char *flags,
+                     const QString &title = {}, const QString &language = {}) {
+    QByteArrayList words{"sub-add", path.toUtf8(), flags};
+    if (!title.isEmpty()) words << title.toUtf8() << language.toUtf8();
+    std::vector<const char *> args;
+    for (const auto &word : std::as_const(words)) args.push_back(word.constData());
+    args.push_back(nullptr);
+    return client && wanted && mpv_command(client.get(), args.data()) >= 0;
+}
+std::shared_ptr<mpv_handle> Playback::newClient() const { return {mpv_create_client(handle(), nullptr), mpv_destroy}; }
+void Playback::addSubtitles(const QString &path, const std::function<void(bool)> &added) {
+    const auto refuse = [this, added](const QString &reason) {
+        fail(reason);
+        if (added) added(false);
+    };
+    if (!loaded) return refuse(tr("Open media before adding subtitles."));
+    struct Found {
+        QString path;
+        bool loaded = false;
+    };
+    adding.ask([path, client = newClient()](const DriveQuestion::Wanted &wanted) {
+        const QFileInfo info(path);
+        if (!info.isFile() || !info.isReadable()) return Found{};
+        const auto found = info.canonicalFilePath();
+        return Found{found, addTrack(client, wanted, found, "select")};
+    }, [=](const Found &found) {
+        if (found.path.isEmpty()) return refuse(tr("Cannot read %1").arg(path));
+        if (!found.loaded) return refuse(tr("Cannot load subtitles from %1").arg(path));
+        mpv_set_property_string(handle(), "sub-visibility", "yes");
+        refreshTracks();
+        emit subtitleChosen();
+        if (!record.externalSubtitles.contains(found.path)) record.externalSubtitles.append(found.path);
+        record.subtitleKey = subtitleKey;
+        for (const auto &entry : std::as_const(subtitleTracks))
+            if (entry.toMap()["selected"].toBool()) TrackPreferences::remember(false, entry.toMap());
+        save();
+        if (added) added(true);
+    });
 }
 void Playback::setVolume(int value) {
     value = qBound(0, value, 100);
@@ -366,7 +409,7 @@ void Playback::raiseVolume() {
     for (const auto &deck : decks) {
         // The next track waits paused, and fades in from silence.
         if (next && next->deck == deck.get()) deck->equalizer->raiseVolumeNow();
-        const int left = deck->equalizer->raiseVolume(deck->paused);
+        const int left = deck->equalizer->raiseVolume(deck->paused());
         if (left >= 0) soonest = soonest < 0 ? left : qMin(soonest, left);
     }
     if (soonest >= 0) volumeRise.start(soonest);
@@ -532,7 +575,6 @@ void Playback::chooseSecondTrack(int id) {
     emit indicatorRequested("cc", id ? tr("Second subtitle · %1").arg(choice["label"].toString()) : tr("Second subtitle off"), -1);
 }
 bool Playback::selectTrack(bool audio, int id) {
-    const auto value = id ? QByteArray::number(id) : QByteArray("no");
     const int previous = audio ? selectedTrack(audioTracks) : -1;
     // mpv closes a file that has neither a picture nor sound left, before another track can be chosen.
     if (audio && id && id != previous && !showsPicture() && !decoderStarts(id)) {
@@ -550,7 +592,7 @@ bool Playback::selectTrack(bool audio, int id) {
         // Choosing the same track again changes nothing in mpv.
         reopenOutput(*active);
     }
-    if (mpv_set_property_string(handle(), audio ? "aid" : "sid", value.constData()) < 0) return false;
+    if (switchTrack(audio ? "aid" : "sid", id) < 0) return false;
     if (!audio && id) mpv_set_property_string(handle(), "sub-visibility", "yes");
     refreshTracks();
     // mpv opened the decoder before it returned, and deselected the track if that failed.
@@ -559,6 +601,11 @@ bool Playback::selectTrack(bool audio, int id) {
     // Bring back what was playing.
     if (previous < 0 || previous == id || !selectTrack(true, previous)) refreshTracks();
     return false;
+}
+int Playback::switchTrack(const char *property, int id) {
+    // A seek can follow before mpv reports the change.
+    active->tracksSwitched = true;
+    return mpv_set_property_string(handle(), property, id ? QByteArray::number(id).constData() : "no");
 }
 bool Playback::showsPicture() const {
     int64_t id = 0;
@@ -570,40 +617,46 @@ bool Playback::decoderStarts(int id) const {
         if (track["trackId"].toInt() != id) continue;
         const auto external = track["external"].toString();
         // mpv reads some formats itself and can number their streams differently.
-        for (const auto &stream : audioStreams(external.isEmpty() ? file : external))
+        for (const auto &stream : streams.value(external.isEmpty() ? file : external))
             if (stream.index == track["stream"].toInt() && stream.codec == track["codec"].toString()) return stream.starts;
     }
     return true;
 }
 int Playback::externalTrack(const QString &path) const {
     if (path.isEmpty()) return -1;
-    const QFileInfo fileInfo(path);
     for (const auto &entry : subtitleTracks) {
         const auto track = entry.toMap();
         const auto external = track.value("external").toString();
-        if (!external.isEmpty() && QFileInfo(external) == fileInfo) return track.value("trackId").toInt();
+        if (!external.isEmpty() && samePath(external, path)) return track.value("trackId").toInt();
     }
     return -1;
 }
 
-bool Playback::attachGenerated(const GeneratedSubtitle &track, bool select) {
-    if (!loaded || !track.current(file) || track.read(track.path).isEmpty()) return false;
-    const auto old = record.generatedSubtitles().value(track.id);
+bool Playback::isOpen(const QString &video) const { return !file.isEmpty() && samePath(file, video); }
+
+void Playback::attachGenerated(const GeneratedSubtitle &track, bool select, const GeneratedSubtitle::Attached &done) {
+    attachGenerated(track, record.generatedSubtitles().value(track.id), select, done);
+}
+
+void Playback::attachGenerated(const GeneratedSubtitle &track, const GeneratedSubtitle &old, bool select, const GeneratedSubtitle::Attached &done) {
+    if (!loaded) return done(false);
+    const bool there = externalTrack(track.path) >= 0;
+    adding.ask([=, file = file, client = newClient()](const DriveQuestion::Wanted &wanted) {
+        return track.usable(file) && (there || addTrack(client, wanted, track.path, "auto", track.title(), track.language));
+    }, [=, choices = subtitleChoices](bool added) {
+        // What the viewer chose meanwhile counts more.
+        done(added && showGenerated(track, old, select && choices == subtitleChoices));
+    });
+}
+
+bool Playback::showGenerated(const GeneratedSubtitle &track, const GeneratedSubtitle &old, bool select) {
     const int oldId = old.path != track.path ? externalTrack(old.path) : -1;
     const bool replacing = oldId > 0 && subtitleKey == PlaybackStore::trackKey(false, 0, -1, {}, {}, {}, old.path);
     int visible = 1;
     mpv_get_property(handle(), "sub-visibility", MPV_FORMAT_FLAG, &visible);
-    int id = externalTrack(track.path);
-    if (id < 0) {
-        const auto path = track.path.toUtf8(), title = track.title().toUtf8(), language = track.language.toUtf8();
-        const char *args[] = {"sub-add", path.constData(), "auto", title.constData(), language.constData(), nullptr};
-        if (mpv_command(handle(), args) < 0) return false;
-        refreshTracks();
-        id = externalTrack(track.path);
-        if (id < 0) return false;
-    }
-    if ((select || replacing) && mpv_set_property_string(handle(), "sid", QByteArray::number(id).constData()) < 0)
-        return false;
+    refreshTracks();
+    const int id = externalTrack(track.path);
+    if (id < 0 || ((select || replacing) && switchTrack("sid", id) < 0)) return false;
     // Move the timing before refreshing the selected key. SubtitleSync can
     // immediately request a temporary rendered track for scoped shifts.
     record.rememberGenerated(track);
@@ -625,39 +678,66 @@ bool Playback::attachGenerated(const GeneratedSubtitle &track, bool select) {
 }
 
 bool Playback::keepGenerated(const GeneratedSubtitle &track) {
-    if (attachGenerated(track, false)) return true;
-    // A video that's still opening loads them with its other subtitles.
-    if (!track.current(file) || track.read(track.path).isEmpty()) return false;
+    const auto old = record.generatedSubtitles().value(track.id);
+    // They stay with the video even if it closes before mpv has read them. One that's still opening loads them with its
+    // other subtitles.
     record.rememberGenerated(track);
+    if (loaded) attachGenerated(track, old, false, [](bool) {});
     return store.save(file, record);
 }
 
 void Playback::restoreTracks() {
     refreshTracks();
-    const auto generated = record.generatedSubtitles();
-    QSet<QString> skip;
-    for (auto track : generated) {
-        if (!track.current(file)) {
-            skip.insert(track.path);
-            continue;
-        }
-        if (track.read(track.path).isEmpty()) {
-            if (track.path == track.cache || track.read(track.cache).isEmpty()) skip.insert(track.path);
-            else {
-                track.path = track.cache;
-                record.rememberGenerated(track);
+    // mpv closes a file without a picture when it changes to a track it can't decode.
+    QStringList heard;
+    for (const auto &entry : std::as_const(audioTracks)) {
+        const auto track = entry.toMap();
+        const auto external = track["external"].toString();
+        heard << (external.isEmpty() ? file : external);
+    }
+    if (showsPicture() || (heard.size() == 1 && selectedTrack(audioTracks) >= 0)) heard.clear();
+    if (heard.isEmpty() && record.externalSubtitles.isEmpty()) return chooseTracks();
+    QStringList known;
+    for (const auto &track : std::as_const(subtitleTracks))
+        if (const auto external = track.toMap()["external"].toString(); !external.isEmpty()) known << external;
+    struct Found {
+        QList<GeneratedSubtitle> moved;
+        QHash<QString, QList<AudioStream>> streams;
+    };
+    // mpv reads a subtitle file before it answers, so it's asked by the thread that waits for the drive.
+    restoring.ask([file = file, record = record, heard, known, client = newClient()](const DriveQuestion::Wanted &wanted) mutable {
+        Found found;
+        for (const auto &path : std::as_const(heard))
+            if (!found.streams.contains(path)) found.streams.insert(path, audioStreams(path));
+        QSet<QString> skip;
+        for (const auto &track : record.generatedSubtitles()) {
+            if (!track.current(file)) {
+                skip.insert(track.path);
+                continue;
             }
+            if (!track.read(track.path).isEmpty()) continue;
+            if (track.path == track.cache || track.read(track.cache).isEmpty()) {
+                skip.insert(track.path);
+                continue;
+            }
+            found.moved << track;
+            record.useCache(track);
         }
-    }
-    for (const auto &external : std::as_const(record.externalSubtitles)) {
-        if (skip.contains(external) || externalTrack(external) > 0) continue;
-        const QFileInfo info(external);
-        if (!info.isAbsolute() || !info.isFile() || !info.isReadable()) continue;
-        const auto path = external.toUtf8();
-        const char *args[] = {"sub-add", path.constData(), "auto", nullptr};
-        mpv_command(handle(), args);
-    }
-    refreshTracks();
+        for (const auto &external : std::as_const(record.externalSubtitles)) {
+            const QFileInfo info(external);
+            if (skip.contains(external) || !info.isAbsolute() || !info.isFile() || !info.isReadable() ||
+                std::any_of(known.cbegin(), known.cend(), [&](const QString &path) { return QFileInfo(path) == info; })) continue;
+            addTrack(client, wanted, external, "auto");
+        }
+        return found;
+    }, [this](const Found &found) {
+        streams = found.streams;
+        for (const auto &track : found.moved) record.useCache(track);
+        refreshTracks();
+        chooseTracks();
+    });
+}
+void Playback::chooseTracks() {
     for (bool audio : {true, false}) {
         const auto &key = audio ? record.audioKey : record.subtitleKey;
         const int id = TrackPreferences::preferred(audio, audio ? decodable(audioTracks) : subtitleTracks, key);
@@ -673,6 +753,7 @@ void Playback::restoreTracks() {
     // Not every mpv moves on by itself when it can't decode its first choice.
     for (const auto &track : decodable(audioTracks))
         if (selectedTrack(audioTracks) < 0) selectTrack(true, track.toMap()["trackId"].toInt());
+    emit tracksRestored();
 }
 void Playback::applyTiming(bool audio, const QString &key) {
     double &delay = audio ? audioDelay : subtitleDelay;
@@ -715,10 +796,9 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
                 const auto &v = fields.values[j];
                 if (key == "id" && v.format == MPV_FORMAT_INT64) id = int(v.u.int64);
                 if (key == "ff-index" && v.format == MPV_FORMAT_INT64) stream = int(v.u.int64);
+                if (key == "main-selection" && v.format == MPV_FORMAT_INT64) slot = int(v.u.int64);
                 if (key == "albumart" && v.format == MPV_FORMAT_FLAG) albumArt = v.u.flag;
                 if (key == "selected" && v.format == MPV_FORMAT_FLAG) selected = v.u.flag;
-                // 1 for the secondary subtitle.
-                if (key == "main-selection" && v.format == MPV_FORMAT_INT64) slot = int(v.u.int64);
                 if (v.format == MPV_FORMAT_FLAG && (key == "forced" || key == "default" ||
                     key == "hearing-impaired" || key == "visual-impaired" || key == "commentary"))
                     metadata.insert(QString::fromLatin1(key), bool(v.u.flag));
@@ -729,6 +809,7 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
                 if (key == "title") name = QString::fromUtf8(v.u.string);
                 if (key == "lang") language = QString::fromUtf8(v.u.string);
             }
+            if (selected) found.selection += type.toUtf8() + ' ' + QByteArray::number(id) + ' ' + QByteArray::number(slot) + '\n';
             if (type == "video" && !albumArt) found.video = true;
             if (type == "video" && albumArt && external.isEmpty()) found.cover = true;
             if (type != "audio" && type != "sub") continue;
@@ -751,11 +832,12 @@ Playback::Tracks Playback::listTracks(const mpv_node &tracks) const {
             if (secondary) selected = false;
             if (type == "sub" && !external.isEmpty()) {
                 for (const auto &result : generated) {
-                    if (QFileInfo(result.path) != QFileInfo(external)) continue;
+                    if (!samePath(result.path, external)) continue;
                     name = result.title();
                     language = result.language;
                     metadata.insert("generated", true);
                     if (!result.translatedFrom.isEmpty()) metadata.insert("translationId", result.id);
+                    if (!result.parts.isEmpty()) metadata.insert("mixed", true);
                     break;
                 }
             }
@@ -786,6 +868,12 @@ void Playback::readTracks(const mpv_node &tracks) {
     hasVideo = found.video;
     audioTracks = found.audio;
     subtitleTracks = found.subtitles;
+    if (!active->selection.isEmpty() && active->selection != found.selection) {
+        active->tracksSwitched = true;
+        // The change can go ahead of a seek that mpv hasn't begun, so send that one again.
+        if (seekTimeout.isActive() && (seekState == SeekState::Sent || seekState == SeekState::Accepted)) sendSeek(seekTarget);
+    }
+    active->selection = found.selection;
     // FFmpeg has a decoder for these, but it refused the track.
     if (!undecodable.isEmpty()) for (auto &row : audioTracks) {
         auto fields = row.toMap();
@@ -856,13 +944,13 @@ void Playback::updateOrder() {
 
 void Playback::scanFolder(int direction) {
     const QFileInfo current(file);
-    const unsigned request = ++scanId;
     stepping = direction != 0;
-    auto *scan = new QFutureWatcher<QStringList>(this);
-    connect(scan, &QFutureWatcherBase::finished, this, [this, current, scan, request, direction] {
-        scan->deleteLater();
-        if (request != scanId || file != current.filePath()) return;
-        episodes = scan->result();
+    scanning.askLater([current] {
+        auto files = History::folderFiles(current.dir());
+        if (!files.contains(current.fileName())) files.prepend(current.fileName());
+        return files;
+    }, [this, current, direction](const QStringList &files) {
+        episodes = files;
         episode = episodes.indexOf(current.fileName());
         updateOrder();
         emit folderChanged();
@@ -882,17 +970,12 @@ void Playback::scanFolder(int direction) {
             return;
         }
         if (!completed) prepareNext(path);
-        else if (completionPolicy() == "always") open(path);
+        else if (completionPolicy() == "always") find(path, [this](const MediaFile &found) { openFound(found, -1, {}); });
         else if (completionPolicy() == "ask") {
             nextFile = QFileInfo(path).fileName();
             emit completionChanged();
         }
     });
-    scan->setFuture(QtConcurrent::run([current] {
-        auto files = History::folderFiles(current.dir());
-        if (!files.contains(current.fileName())) files.prepend(current.fileName());
-        return files;
-    }));
 }
 int Playback::autoplayFollowing(QString *path) const {
     // Manual navigation spans the folder. Autoplay follows the same media groups as History.
@@ -971,9 +1054,10 @@ void Playback::commitEqualizer() {
     if (active->equalizer->uncommitted()) active->equalizer->commit();
 }
 void Playback::setEvenLoudness(bool enabled) { loudness.setEnabled(enabled); }
-void Playback::openEpisode(int index) {
+void Playback::openEpisode(int index) { openEpisode(index, {}); }
+void Playback::openEpisode(int index, const std::function<void()> &opened) {
     if (index >= 0 && index < episodes.size() && index != episode)
-        open(QFileInfo(file).dir().filePath(episodes.at(index)));
+        openAt(QFileInfo(file).dir().filePath(episodes.at(index)), -1, opened);
 }
 void Playback::stepEpisode(int direction) {
     if (!loaded || (direction != -1 && direction != 1)) return;
@@ -988,8 +1072,7 @@ void Playback::openAdjacent(int direction) {
     }
     const QString name = episodes.at(index);
     const QString message = tr("%1/%2 · %3").arg(index + 1).arg(episodes.size()).arg(name);
-    openEpisode(index);
-    if (title == name) emit indicatorRequested(icon, message, -1);
+    openEpisode(index, [=] { emit indicatorRequested(icon, message, -1); });
 }
 void Playback::toggleSubtitles() {
     if (loaded) emit subtitleChosen();
@@ -1007,6 +1090,8 @@ void Playback::stepFrame(bool back) {
     // Both switching decoders and stepping back seek in mpv, which rebuilds
     // the audio filters from their last written levels.
     active->equalizer->commit();
+    // The step is a seek of mpv's own, so send one before it.
+    if (active->tracksSwitched && sendSeek(exactPosition()) >= 0) { backstepAfterRestart = true; return; }
     // VideoToolbox can take hundreds of milliseconds to decode a long GOP
     // on every backstep. Keep mpv's exact previous-frame operation, but use
     // the software decoder for this paused inspection session.
@@ -1066,11 +1151,20 @@ void Playback::resumeIfWaiting() {
     paused = true;
     emit changed();
 }
-bool Playback::pausedNow() const { return active->paused && !resumeAfterSeek; }
+bool Playback::pausedNow() const { return (unproven ? !playOn : active->paused()) && !resumeAfterSeek; }
+bool Playback::waitsForPlay() const { return (unproven ? !playOn : active->pause == Deck::Pause::Asked) && !resumeAfterSeek; }
 bool Playback::atEnd() const {
     return active->ended && seekState != SeekState::Sent && seekState != SeekState::Accepted;
 }
+void Playback::Deck::repeatPause() const {
+    if (pause != Pause::Asked) return;
+    int flag = 1;
+    mpv_set_property_async(client.get(), 0, "pause", MPV_FORMAT_FLAG, &flag);
+}
 int Playback::setPaused(bool value) {
+    if (unproven) playOn = !value;
+    // It takes effect where the jump ends up.
+    if (checkingEnd) return 0;
     // mpv takes every request that waits before it starts a seek, which is what clears the old sound.
     // Sent now, the start could come first and let some of that sound out.
     resumeAfterSeek = !value && (decoderSeek != DecoderSeek::No || seekState == SeekState::Sent || seekState == SeekState::Accepted);
@@ -1087,10 +1181,13 @@ int Playback::sendPaused(bool value) {
     for (auto *deck : {active, outgoing}) {
         if (!deck) continue;
         auto *mpv = deck->client.get();
+        if (!value) deck->repeatPause();
         const int sent = mpv_set_property_async(mpv, pauseReply, "pause", MPV_FORMAT_FLAG, &flag);
         result = qMin(result, sent);
         if (sent < 0) continue;
-        deck->paused = value;
+        deck->pause = value ? Deck::Pause::Asked : Deck::Pause::None;
+        // The pause itself isn't played. mpv doesn't report that it goes on if the file ends at once.
+        if (!value) deck->still.start();
         if (deck == active) pausing = value;
         if (mpv_get_property_async(mpv, pauseReply, "pause", MPV_FORMAT_FLAG) >= 0) ++deck->pauses;
     }
@@ -1104,7 +1201,9 @@ void Playback::togglePause() {
     // Pausing during a minute timer's fade completes the stop immediately.
     if (!current && sleepFade && !sleepFade->final) return stopForSleep();
     if (current) restoreDecoder();
-    if (atEnd() || (current && seekInProgress() && seekTarget >= duration)) {
+    // Nothing is left to play where a cut file stops, also after a jump that found nothing and went back there.
+    const bool stopped = current && !unproven && cutAt >= 0 && position > cutAt - .05;
+    if (atEnd() || completed || stopped) {
         // A loop, or a start waiting for its end, plays again from its start, which keeps it.
         seekTo(abLoop.active() ? abLoop.start() : 0, false, false);
         current = true;
@@ -1122,6 +1221,8 @@ void Playback::togglePause() {
     paused = !current;
     // Its answer is the time mpv stopped at, and saves it.
     if (paused) askForPosition();
+    // After a jump mpv can be at the end already, and says nothing about it when it has nothing to play.
+    else askIfEnded(*active);
     emit changed();
     emit indicatorRequested(paused ? "pause" : "play", paused ? tr("Paused") : tr("Playing"), -1);
 }
@@ -1132,30 +1233,49 @@ void Playback::skip(double seconds) {
     if (seconds != 0) seekTo(position + seconds, seconds > 0);
 }
 int Playback::sendSeek(double target) {
-    const auto time = QByteArray::number(target, 'g', 15);
+    double sought = seekTime(target);
+    const auto time = QByteArray::number(sought, 'g', 15);
     const char *args[] = {"seek", time.constData(), "absolute+exact", nullptr};
+    // After a track change mpv reads the file again, up to where it was. A seek during that drops the picture's next
+    // keyframe, so playback goes on at a later one, or at the end. On a network drive a seek can also return to what
+    // mpv read before the change, without the new track. So the first seek after a change starts afresh.
+    const char *drop[] = {"drop-buffers", nullptr};
     // mpv can wait for this thread to draw a picture before it answers, so don't wait for mpv.
     // It takes these requests in order, but a call that waits goes ahead of them.
-    const int result = mpv_command_async(handle(), seekReply | uint64_t(++seekNumber) << seekShift, args);
-    if (result >= 0) seekState = SeekState::Sent;
+    if (std::exchange(active->tracksSwitched, false)) mpv_command_async(handle(), 0, drop);
+    active->repeatPause();
+    const auto reply = seekReply | uint64_t(++seekNumber) << seekShift;
+    // On its way to the start it was given, mpv holds a seek back until it has shown a picture, for up to 0.3 s. After
+    // dropped buffers, that picture can be from anywhere. It never waits when its time is set.
+    const int result = active->startGiven ? mpv_set_property_async(handle(), reply, "time-pos", MPV_FORMAT_DOUBLE, &sought)
+                                          : mpv_command_async(handle(), reply, args);
+    if (result < 0) return result;
+    seekState = SeekState::Sent;
+    seekTarget = target;
+    sentTo = sought;
     return result;
 }
 void Playback::seekTo(double seconds, bool forward, bool feedback) {
     if (!loaded || !std::isfinite(seconds) || duration <= 0) return;
-    backstepAfterRestart = false;
+    backstepAfterRestart = checkingEnd = false;
     clearCompletion();
     const double target = qBound(0., seconds, duration);
     // A scrub is judged once, where it is released.
     if (!scrubbing) abLoop.judge(target);
-    if (!seekTimeout.isActive() || seekTarget != target) {
+    // A jump to where the last one is still going adds nothing, unless the tracks have changed since.
+    if (!seekTimeout.isActive() || seekTarget != target || active->tracksSwitched) {
         endBlend();
         uncueNext();
         noBlend = false;
         active->equalizer->commit();
         const int result = sendSeek(target);
         if (result < 0) { fail(mpv_error_string(result)); return; }
-        seekTarget = silentFrom = target;
+        silentFrom = target;
         seekTimeout.start();
+        if (!unproven) playOn = !pausedNow();
+        // The jump before may have found nothing, and mpv pauses at the end.
+        else if (playOn) paused = setPaused(false) < 0;
+        unproven = true;
         startedAt = qMin(startedAt, target);
         // A minute timer's fade starts over from where the seek lands, so it still fades before the pause.
         // The loop's seek to where playback already is, which keeps its sound, leaves the fade on time.
@@ -1167,14 +1287,40 @@ void Playback::seekTo(double seconds, bool forward, bool feedback) {
     emit changed();
     if (feedback) emit seekRequested(target, forward);
 }
-void Playback::observePosition(double seconds) {
-    if (scrubbing) return;
+double Playback::seekTime(double target) const {
+    if (target <= 0) return 0;
+    // Sound would start one sample early before the target, so that's only for the end of the file.
+    return duration > 0 && target + 1e-6 >= duration ? target - 1e-6 : target + 1e-6;
+}
+bool Playback::played(double seconds) const {
+    if (sentTo > 0 && std::abs(seconds - sentTo) < 1e-8) return false;
+    return !active->wentOn || std::abs(seconds - duration) >= .001;
+}
+void Playback::reach(double seconds) {
+    position = reached = seconds;
+    active->wentOn = false;
+    if (std::exchange(unproven, false)) {
+        // mpv can have paused by itself since the jump.
+        paused = completed || scrubbing || pausedNow();
+        if (sentTo >= 0) openingLanded();
+    }
+    // The file has grown since.
+    if (seconds > cutAt + .5) cutAt = -1;
+    if (!endedEarly(seconds, duration)) endMissing = false;
+}
+void Playback::observePosition(double seconds, bool answer) {
+    if (scrubbing || !played(seconds)) return;
     if (seekTimeout.isActive()) {
-        if (seekState != SeekState::Landed || std::abs(seconds - seekTarget) > .5) return;
+        if (seekState != SeekState::Landed) return;
+        // What mpv reports by itself can be from before the seek, so only its answer to Player counts.
+        if (!answer) return askForPosition();
+        // A seek lands on the first picture from its target on, which can be far after it. Without one, mpv is at the
+        // last picture before it, and the end of the file decides. A paused video doesn't get to its end.
+        if (seconds < seekTarget - .5 && !paused) return;
         seekTimeout.stop();
         updateEstimate();
     }
-    position = seconds;
+    reach(seconds);
 }
 void Playback::askForPosition() {
     mpv_get_property_async(handle(), positionReply | uint64_t(seekNumber) << seekShift, "time-pos", MPV_FORMAT_DOUBLE);
@@ -1182,30 +1328,47 @@ void Playback::askForPosition() {
 void Playback::askIfEnded(Deck &deck) {
     mpv_get_property_async(deck.client.get(), endedReply | uint64_t(seekNumber) << seekShift, "eof-reached", MPV_FORMAT_FLAG);
 }
-void Playback::positionChanged(double seconds) {
+void Playback::positionChanged(double seconds, bool answer) {
+    if (checkingEnd) {
+        if (seekState == SeekState::Landed && played(seconds)) endChecked(!endedEarly(seconds, duration));
+        return;
+    }
     const bool settling = seekInProgress();
-    observePosition(seconds);
+    const double before = position;
+    observePosition(seconds, answer);
     if (settling && !seekInProgress() && paused) save();
+    // Whoever plays on for this long keeps watching here.
+    if (!lookUpFrom || settling || paused || position <= before) return;
+    lookUpFrom->watched += qMin(position - before, 1.);
+    if (lookUpFrom->watched > enoughToStay) stay();
 }
-double Playback::exactPosition() {
+std::optional<double> Playback::readTime() {
     auto *reader = active->reader.get();
-    if (seekInProgress() || seekState != SeekState::Landed || !reader) return position;
+    if (seekInProgress() || seekState != SeekState::Landed || !reader) return {};
     // mpv takes requests in order, so the answer comes after a pause it has yet to reach. A plain read would go ahead.
-    if (mpv_get_property_async(reader, ++active->reads, "time-pos", MPV_FORMAT_DOUBLE) < 0) return position;
+    if (mpv_get_property_async(reader, ++active->reads, "time-pos", MPV_FORMAT_DOUBLE) < 0) return {};
     // mpv can wait about 200 ms for this thread to draw. One that takes longer is stuck, and must not stop Player too.
     const QDeadlineTimer limit(500);
     const mpv_event *event;
     do {
         event = mpv_wait_event(reader, limit.remainingTime() / 1000.);
-        if (event->event_id == MPV_EVENT_SHUTDOWN || (event->event_id == MPV_EVENT_NONE && limit.hasExpired())) return position;
+        if (event->event_id == MPV_EVENT_SHUTDOWN || (event->event_id == MPV_EVENT_NONE && limit.hasExpired())) return {};
     } while (event->event_id != MPV_EVENT_GET_PROPERTY_REPLY || event->reply_userdata != active->reads);
-    if (event->error < 0) return position;
-    const double time = qBound(0., *static_cast<double *>(static_cast<mpv_event_property *>(event->data)->data), duration);
+    if (event->error < 0) return {};
+    const double time = *static_cast<double *>(static_cast<mpv_event_property *>(event->data)->data);
+    if (!played(time)) return {};
+    return qBound(0., time, duration);
+}
+double Playback::exactPosition() {
+    const auto time = readTime();
+    if (!time) return position;
+    // It can be ahead of what mpv has reported. A loop that starts here has to survive a jump that finds nothing.
+    reached = *time;
     if (pausing && !completed) {
-        position = time;
+        reach(*time);
         pausing = false;
     }
-    return time;
+    return *time;
 }
 double Playback::settledPosition() { return pausing && !completed ? exactPosition() : position; }
 void Playback::seekAnswered(const mpv_event &event) {
@@ -1213,8 +1376,10 @@ void Playback::seekAnswered(const mpv_event &event) {
     // An earlier seek, or one in an earlier file, says nothing about the latest one.
     if (event.reply_userdata >> seekShift != seekNumber || !loaded) return;
     if (kind == endedReply) {
+        // Another answer to the same end changes nothing.
+        const bool before = active->ended;
         active->ended = event.error >= 0 && *static_cast<int *>(static_cast<mpv_event_property *>(event.data)->data);
-        if (active->ended) finishPlayback();
+        if (active->ended && !before) finishPlayback();
         emit changed();
         return;
     }
@@ -1224,7 +1389,9 @@ void Playback::seekAnswered(const mpv_event &event) {
         // An answer from before the pause isn't where it stopped.
         if (!active->pauses) pausing = false;
         // Without a time, as when the file has just ended, Player's own is saved.
-        if (event.error >= 0) positionChanged(*static_cast<double *>(static_cast<mpv_event_property *>(event.data)->data));
+        if (event.error >= 0) positionChanged(*static_cast<double *>(static_cast<mpv_event_property *>(event.data)->data), true);
+        // The end came while the slider was still held.
+        if (atEnd() && (unproven || !settled)) finishPlayback();
         if (settled && paused) save();
         emit changed();
         return;
@@ -1234,6 +1401,7 @@ void Playback::seekAnswered(const mpv_event &event) {
         return;
     }
     seekState = SeekState::Landed;
+    openingLanded();
     seekTimeout.stop();
     resumeIfWaiting();
     updateEstimate();
@@ -1249,11 +1417,11 @@ void Playback::updateEstimate() {
 void Playback::cancelScrubAndSeek() {
     seekTimeout.stop();
     scrubTimer.stop();
-    scrubbing = false;
+    scrubbing = checkingEnd = false;
 }
 void Playback::beginScrub() {
     if (!loaded || scrubbing) return;
-    backstepAfterRestart = false;
+    backstepAfterRestart = checkingEnd = false;
     endBlend();
     const bool current = pausedNow();
     if (setPaused(true) < 0) return;
@@ -1291,6 +1459,11 @@ void Playback::endScrub() {
     const int result = setPaused(hold);
     if (result < 0) { fail(mpv_error_string(result)); return; }
     paused = hold;
+    // Where the seek landed didn't count during the drag, and neither did an end there.
+    if (seekState == SeekState::Landed) {
+        askForPosition();
+        if (!hold) askIfEnded(*active);
+    }
     save();
     emit changed();
 }
@@ -1313,15 +1486,15 @@ void Playback::releaseFrame() {
     emit changed();
 }
 void Playback::resetMedia(const QString &opening) {
-    settledPosition();
-    save();
+    left = wayBack(true);
+    save(true);
     restoreDecoder();
     decoderSeek = DecoderSeek::No;
     decoderTimeout.stop();
     resumeAfterSeek = false;
     resumeTimeout.stop();
     holding = false;
-    emit mediaChanging();
+    emit mediaChanging(opening);
     loudness.leaving(opening);
     findingNext = noBlend = stepping = advanceAfterScan = false;
     // The next file loads without the fade. A minute timer stopping this file has nothing left to stop.
@@ -1336,13 +1509,22 @@ void Playback::resetMedia(const QString &opening) {
     clearCompletion();
     clearPreview();
     thumbnails.clear();
-    ++scanId;
-    loaded = hasVideo = paused = false;
+    scanning.drop();
+    restoring.drop();
+    adding.drop();
+    capturing.drop();
+    setLookUp({});
+    lowCache = false;
+    loaded = hasVideo = paused = pictureHidden = false;
     videoAspect = 0;
     aspectIndex = 0;
     subtitles = true;
     position = duration = audioDelay = subtitleDelay = 0;
+    sentTo = reached = cutAt = -1;
+    unproven = playOn = endMissing = false;
     file.clear();
+    media = {};
+    streams.clear();
     title.clear();
     audioTitle.clear();
     audioArtist.clear();
@@ -1373,9 +1555,19 @@ void Playback::resetMedia(const QString &opening) {
     emit folderChanged();
 }
 void Playback::reveal() {
-    if (loaded && !history.reveal(QFileInfo(file).absolutePath())) fail(tr("Cannot open this folder."));
+    if (loaded) history.reveal(QFileInfo(file).absolutePath(), [this] { fail(tr("Cannot open this folder.")); });
 }
 void Playback::showHistory() {
+    choosing.drop();
+    leave({}, [this] { closeFile(); });
+}
+void Playback::leave(const QString &next, const std::function<void()> &go) {
+    if (file.isEmpty() || samePath(file, next) || !askToLeave || !askToLeave(go)) return go();
+    // Nothing is opening until there's an answer.
+    finishOpening();
+}
+void Playback::closeFile() {
+    finishOpening();
     sleep.clear();
     resetMedia();
     loudness.closed();
@@ -1387,48 +1579,165 @@ void Playback::showHistory() {
     emit changed();
 }
 void Playback::open(const QString &path) { openAt(path, -1); }
-void Playback::openAt(const QString &path, double seconds) {
-    const QFileInfo info(path);
-    if (!info.isFile() || !info.isReadable() || !History::supportsMedia(info)) {
-        fail(tr("Cannot open %1").arg(path));
-        // Its drive may have been unplugged since History last looked.
-        history.recheck(info.absolutePath());
+void Playback::lookUp(const QString &path, double seconds) {
+    if (loaded && samePath(file, path)) {
+        // Whatever else was chosen and still waits for its drive doesn't count any more.
+        choosing.drop();
+        finishOpening();
+        const auto from = wayBack(false);
+        // The place to go back to is also the one to continue at next time.
+        if (!lookUpFrom) save();
+        setLookUp(from);
+        seek(seconds);
+        if (pausedNow()) togglePause();
         return;
     }
-    resetMedia(info.canonicalFilePath());
+    openAt(path, seconds, [this] { setLookUp(left); });
+}
+void Playback::goBack() {
+    if (!lookUpFrom) return;
+    const auto from = *lookUpFrom;
+    if (from.file.isEmpty()) return showHistory();
+    if (!loaded || file != from.file) return openAt(from.file, from.position);
+    setLookUp({});
+    // It's still saved from before the look-up.
+    seek(from.position);
+}
+void Playback::stay() {
+    if (!lookUpFrom) return;
+    setLookUp({});
+    if (!loaded) return;
+    enterHistory();
+    settledPosition();
+    save();
+}
+Playback::LookUp Playback::wayBack(bool leaving) {
+    settledPosition();
+    // The same place that is saved. A file that is still opening goes back to where it opens.
+    auto from = lookUpFrom.value_or(LookUp{file, loaded ? placeToSave(leaving) : openingPlace()});
+    if (from.position < 0) from.position = record.position;
+    from.watched = 0;
+    return from;
+}
+void Playback::setLookUp(std::optional<LookUp> value) {
+    const auto before = lookedFrom();
+    lookUpFrom = std::move(value);
+    if (lookedFrom() != before) emit lookUpChanged();
+}
+QVariantMap Playback::lookedFrom() const {
+    if (!lookUpFrom) return {};
+    if (lookUpFrom->file.isEmpty()) return {{"history", true}};
+    return {{"path", lookUpFrom->file}, {"file", QFileInfo(lookUpFrom->file).fileName()}, {"position", lookUpFrom->position}, {"here", lookUpFrom->file == file}};
+}
+bool Playback::starving() {
+    if (opening() || (!loaded && !file.isEmpty())) return true;
+    if (!loaded || paused || completed) return false;
+    if (seekInProgress()) return true;
+    mpv_get_property_async(handle(), cacheReply, "demuxer-cache-duration", MPV_FORMAT_DOUBLE);
+    // Near the end there's nothing left to read.
+    return lowCache && duration - position > 2;
+}
+void Playback::openAt(const QString &path, double seconds) { openAt(path, seconds, {}); }
+void Playback::openAt(const QString &path, double seconds, const std::function<void()> &opened) {
+    find(path, [=](const MediaFile &found) {
+        leave(found.path, [=] {
+            awaitOpening(path);
+            openFound(found, seconds, opened);
+        });
+    });
+}
+void Playback::find(const QString &path, const std::function<void(const MediaFile &)> &found) {
+    awaitOpening(path);
+    choosing.ask([path, volumeAt = history.volumeFinder()] { return MediaFile::read(path, volumeAt); },
+                 [=](const MediaFile &media) {
+        if (media.path.isEmpty()) {
+            finishOpening();
+            fail(tr("Cannot open %1").arg(path));
+            // Its drive may have been unplugged since History last looked.
+            history.recheck(QFileInfo(path).absolutePath());
+        } else found(media);
+    });
+}
+void Playback::openFound(const MediaFile &found, double seconds, const std::function<void()> &opened) {
+    resetMedia(found.path);
     useFirstDeck();
     requestedStart = std::isfinite(seconds) ? seconds : -1;
-    beginFile(info.canonicalFilePath());
+    beginFile(found);
     // A sleep deadline can return to History during beginFile's change notification.
-    if (ready && !file.isEmpty()) load();
+    if (file.isEmpty()) return;
+    if (ready) load();
+    if (opened) opened();
 }
-void Playback::beginFile(const QString &path) {
+void Playback::awaitOpening(const QString &path) {
+    // Choosing it again doesn't start over.
+    if (path == awaited) return;
+    awaited = path;
+    awaitedParts = 0;
+    openingDelay.start();
+    setOpeningName({});
+}
+void Playback::finishOpening() {
+    // A file can open or close while another one waits for its drive.
+    if (opening()) return;
+    awaited.clear();
+    openingDelay.stop();
+    setOpeningName({});
+}
+void Playback::openingLanded() {
+    active->startGiven = false;
+    if (std::exchange(pictureHidden, false)) emit frameRequested();
+    // Until now there was nothing to see.
+    finishOpening();
+}
+void Playback::setOpeningName(const QString &name) {
+    if (openingName == name) return;
+    openingName = name;
+    emit openingNameChanged();
+}
+void Playback::beginFile(const MediaFile &found) {
     texturesTimeout.stop();
-    file = path;
-    title = QFileInfo(path).fileName();
-    record = store.load(file);
+    media = found;
+    file = media.path;
+    title = QFileInfo(file).fileName();
+    // Leaving the file before has saved its place, and this can be the same one.
+    record = store.latest(media.record);
     scanFolder();
     emit changed();
 }
 void Playback::load() {
-    if (const int result = loadInto(*active, file, {}); result < 0) fail(mpv_error_string(result));
-}
-bool Playback::openAnotherTrack() {
-    if (loaded || !undecodable.isEmpty()) return false;
-    int id = 0, playable = 0;
-    for (const auto &stream : audioStreams(file)) {
-        ++id;
-        if (!stream.starts) undecodable.insert(id);
-        else if (!playable) playable = id;
+    if (const int result = loadInto(*active, file, {}, openingPlace()); result < 0) {
+        finishOpening();
+        fail(mpv_error_string(result));
     }
-    return playable && !undecodable.isEmpty() && loadInto(*active, file, {}, QByteArray::number(playable)) >= 0;
 }
-int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &options, const QByteArray &audio) {
+void Playback::openAnotherTrack(int error) {
+    if (loaded || !undecodable.isEmpty()) return giveUp(error);
+    restoring.ask([file = file] { return audioStreams(file); }, [this, error](const QList<AudioStream> &found) {
+        int id = 0, playable = 0;
+        for (const auto &stream : found) {
+            ++id;
+            if (!stream.starts) undecodable.insert(id);
+            else if (!playable) playable = id;
+        }
+        if (!playable || undecodable.isEmpty() || loadInto(*active, file, {}, openingPlace(), QByteArray::number(playable)) < 0) giveUp(error);
+    });
+}
+void Playback::giveUp(int error) {
+    const auto name = QFileInfo(file).fileName();
+    closeFile();
+    fail(playbackFailure(error, name));
+}
+int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &options, double start, const QByteArray &audio) {
     // mpv can keep an output from file to file, the null one included.
     reopenOutput(deck);
-    // Hold the new file until its selected tracks, timing and start time are restored.
+    deck.selection.clear();
+    deck.tracksSwitched = false;
+    deck.startGiven = start > 0;
+    // Hold the new file until its selected tracks and timing are restored. Without the start, mpv would show the
+    // file's first picture before it hears where to go.
     const auto name = path.toUtf8();
-    const auto settings = "pause=yes,aid=" + audio + ",sid=auto,secondary-sid=no,sub-visibility=yes,secondary-sub-visibility=yes,audio-delay=0,sub-delay=0,secondary-sub-delay=0,sub-speed=1,af=" + options;
+    const auto settings = "pause=yes,aid=" + audio + ",sid=auto,secondary-sid=no,sub-visibility=yes,secondary-sub-visibility=yes,audio-delay=0,sub-delay=0,secondary-sub-delay=0,sub-speed=1," +
+        (deck.startGiven ? "start=" + QByteArray::number(start, 'f', 6) + ',' : QByteArray()) + "af=" + options;
     const char *args[] = {"loadfile", name.constData(), "replace", "-1", settings.constData(), nullptr};
     mpv_node reply{};
     const int result = mpv_command_ret(deck.client.get(), args, &reply);
@@ -1448,11 +1757,12 @@ static bool estimatesLength(mpv_handle *mpv) {
 }
 void Playback::fileLoaded(std::optional<double> blendStart) {
     char *path = mpv_get_property_string(handle(), "path");
-    const bool current = path && !file.isEmpty() && QFileInfo(QString::fromUtf8(path)).canonicalFilePath() == file;
+    const bool current = path && !file.isEmpty() && samePath(QString::fromUtf8(path), file);
     mpv_free(path);
     if (!current || loaded) return;
     loaded = true;
     endFound = estimatedLength = false;
+    unproven = true;
     mpv_get_property(handle(), "duration", MPV_FORMAT_DOUBLE, &duration);
     mpv_get_property(handle(), "video-out-params/aspect", MPV_FORMAT_DOUBLE, &videoAspect);
     demuxerStart = framesPerSecond = 0;
@@ -1471,7 +1781,7 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
         emit outputNoticeChanged();
     }
     // A measured video starts at its level, since the seek below replaces the sound buffered without it.
-    const double gain = loudness.opened(file, hasVideo, loudnessStream(selected));
+    const double gain = loudness.opened(file, hasVideo, loudnessStream(selected), media.snapshot);
     if (!blendStart) active->equalizer->setGain(gain);
     const bool equalized = !blendStart && active->equalizer->begin(!audioTracks.isEmpty());
     if (!hasVideo) {
@@ -1500,22 +1810,36 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     if (blendStart) startedAt = position = *blendStart;
     else if (requestedStart >= 0) seekTo(startedAt = requestedStart, false, false);
     else if (start > 0 && duration - start > 5) seekTo(startedAt = start, false, false);
-    // Replace the audio mpv buffered before the equalizer was added.
-    else if (equalized) seekTo(0, false, false);
+    else {
+        // The place mpv was given is no longer in the file.
+        pictureHidden = active->startGiven;
+        // Replace the audio mpv buffered before the equalizer was added.
+        if (equalized || pictureHidden) seekTo(0, false, false);
+    }
     emit mediaReady();
     loudness.started();
     updateUpcoming();
-    history.opened(file, duration, record.bookmarks.size(), navigation.chapterTitle(record.position),
-                   !hasVideo, audioTitle, audioArtist);
+    if (lookUpFrom) history.enter(file);
+    else enterHistory();
     setPaused(false);
     paused = false;
     silentFrom = position;
     if (active->outputLost) outputSettling.start();
     emit changed();
 }
-void Playback::save() {
+void Playback::enterHistory() {
+    history.opened(file, duration, record.bookmarks.size(), navigation.chapterTitle(record.position),
+                   !hasVideo, audioTitle, audioArtist, media.volume);
+}
+double Playback::placeToSave(bool leaving) const {
+    // A jump close to the end doesn't make the file watched before mpv has shown or played something there.
+    const bool undecided = unproven && !endedEarly(position, duration) && (!leaving || checkingEnd || endMissing);
+    return undecided ? reached : position;
+}
+void Playback::save(bool leaving) {
     if (!loaded) return;
-    record.updateProgress(position, duration);
+    // Tracks, timing and marks are saved during a look-up too, but not the place.
+    if (!lookUpFrom) record.updateProgress(placeToSave(leaving), duration);
     if (!store.save(file, record)) fail(tr("Could not save playback progress."));
     emit progressSaved(file, record.percent());
     history.updateProgress(file, record.position, record.duration > 0 ? record.duration : duration,
@@ -1548,9 +1872,17 @@ bool Playback::startOverShortened() {
 void Playback::finishPlayback() {
     if (!loaded || completed || scrubbing || startOverShortened()) return;
     updateEstimate();
-    if (seekInProgress() && position < duration - .05) return;
     if (!atEnd()) return;
-    if (abLoop.looping() && !sleep.expiring()) {
+    if (checkingEnd) {
+        seekTimeout.stop();
+        const auto time = readTime();
+        return endChecked(time && !endedEarly(*time, duration));
+    }
+    if (waitsForPlay()) {
+        if (const auto time = unproven ? readTime() : std::nullopt) reach(*time);
+        // Without anything at the target, the search below goes on. It finds out where to stay.
+        if (!unproven) return waitAtEnd();
+    } else if (abLoop.looping() && !sleep.expiring()) {
         // mpv returns to the loop start itself at the end of the file. Should it stop there
         // instead, the loop goes on rather than the file completing. An expired sleep timer
         // stops here instead, since each return would start its fade over.
@@ -1559,10 +1891,74 @@ void Playback::finishPlayback() {
         emit changed();
         return;
     }
+    const bool jumped = unproven;
+    const double target = position;
     cancelScrubAndSeek();
     endBlend();
     dropNext();
-    if (abLoop.pending() && !sleepFade && !sleep.stopsAfterThisFile()) {
+    // After a jump past the end of the data, mpv shows the last picture before that, or nothing at all.
+    if (unproven) if (const auto time = readTime()) reach(*time);
+    // mpv reports the same end when the rest of the file is missing. Then the place stays, and nothing follows.
+    // An estimated length can be far too long, so it says nothing about that.
+    bool early = !estimatedLength && endedEarly(unproven ? 0 : position + active->stood, duration);
+    if (early && !jumped) {
+        // The time Player has can be behind.
+        reach(exactPosition());
+        early = endedEarly(position + active->stood, duration);
+    }
+    if (early && !unproven) cutAt = position;
+    if (early && jumped && !endedEarly(target, duration)) checkEnd(target);
+    else endReached(early);
+}
+void Playback::waitAtEnd() {
+    // mpv says it's at the end once it has handed everything over, even if none of it has played yet.
+    // On play, Player asks again.
+    active->ended = false;
+    if (!seekInProgress()) return;
+    cancelScrubAndSeek();
+    save();
+}
+void Playback::checkEnd(double target) {
+    resumeAfterSeek = false;
+    resumeTimeout.stop();
+    sendPaused(true);
+    checkingEnd = unproven = true;
+    position = target;
+    active->equalizer->commit();
+    // Paused, mpv can give a time a little before the one it was sent to.
+    if (sendSeek(earliestEnd(duration) + .5) < 0) return endChecked(false);
+    seekTimeout.start();
+    emit changed();
+}
+void Playback::endChecked(bool whole) {
+    cancelScrubAndSeek();
+    endReached(!whole);
+    emit changed();
+}
+void Playback::endReached(bool early) {
+    const bool waits = !early && waitsForPlay();
+    endMissing = early;
+    if (!early && std::exchange(unproven, false)) openingLanded();
+    if (waits) {
+        // The file is whole, though nothing is at this very place. mpv looked a little before it, and goes back there.
+        reach(position);
+        active->equalizer->commit();
+        if (sendSeek(position) >= 0) return seekTimeout.start();
+        return waitAtEnd();
+    }
+    if (unproven) {
+        // Nothing is at the jump's target, so playback continues where it was before, or from the start if the file
+        // opened at a place it no longer has.
+        const double back = qMax(0., reached);
+        if (std::abs(position - back) > .001) {
+            seekTo(back, false, false);
+            return save();
+        }
+        // Nothing is left there either, as when the drive is gone.
+        reach(back);
+        cutAt = back;
+    }
+    if (!early && abLoop.pending() && !sleepFade && !sleep.stopsAfterThisFile()) {
         // A start waiting for its end keeps the file open, paused at its end, where L can mark the end.
         // A sleep timer that stops here still does.
         paused = true;
@@ -1571,14 +1967,18 @@ void Playback::finishPlayback() {
         emit changed();
         return;
     }
-    completed = paused = true;
-    position = duration;
+    completed = !early;
+    paused = true;
+    if (completed) reach(duration);
     setPaused(true);
-    // Returning to History saves the completed file without starting another scan.
-    if (!clipEditing && (sleepFade || sleep.finishFile())) return stopForSleep();
+    // It stopped by itself, at this place.
+    if (early) pausing = false;
+    // Returning to History saves the file without starting another scan.
+    if (!clipEditing && (sleepFade || (early ? sleep.stopsAfterThisFile() : sleep.finishFile()))) return stopForSleep();
     save();
-    if (clipEditing) return;
-    if (completionPolicy() == "history") showHistory();
+    // Nothing follows while another file that was chosen is still opening, or someone only looks something up.
+    if (early || clipEditing || opening() || lookUpFrom) return;
+    if (completionPolicy() == "history") closeFile();
     else if (completionPolicy() != "never") {
         advanceAfterScan = true;
         scanFolder();
@@ -1636,21 +2036,23 @@ void Playback::setCrossfade(int seconds) {
     else uncueNext();
 }
 void Playback::prepareNext(const QString &path) {
-    const QFileInfo info(path);
-    if (!info.isFile() || !info.isReadable()) { noBlend = true; return; }
-    Deck *silent = nullptr;
-    for (const auto &deck : decks)
-        if (deck.get() != active && deck.get() != outgoing) silent = deck.get();
-    // Short tracks need a third player, while two are still heard.
-    if (!silent) silent = addDeck();
-    if (!silent) { noBlend = true; return; }
-    next = Next{silent, info.canonicalFilePath()};
-    // The playing track keeps going and reports nothing. Playing on finds what follows then.
-    if (loadInto(*silent, next->path, ",vid=no") < 0) { dropNext(); noBlend = true; }
+    following.ask([path, volumeAt = history.volumeFinder()] { return MediaFile::read(path, volumeAt); },
+                  [this](const MediaFile &found) {
+        if (found.path.isEmpty()) { noBlend = true; return; }
+        Deck *silent = nullptr;
+        for (const auto &deck : decks)
+            if (deck.get() != active && deck.get() != outgoing) silent = deck.get();
+        // Short tracks need a third player, while two are still heard.
+        if (!silent) silent = addDeck();
+        if (!silent) { noBlend = true; return; }
+        next = Next{silent, found};
+        // The playing track keeps going and reports nothing. Playing on finds what follows then.
+        if (loadInto(*silent, found.path, ",vid=no") < 0) { dropNext(); noBlend = true; }
+    });
 }
 void Playback::nextLoaded() {
     auto *mpv = next->deck->client.get();
-    const auto saved = store.load(next->path);
+    const auto &saved = next->file.record;
     mpv_node list{};
     Tracks found;
     if (mpv_get_property(mpv, "track-list", MPV_FORMAT_NODE, &list) >= 0) {
@@ -1696,9 +2098,11 @@ void Playback::cueNext(double left) {
 void Playback::uncueNext() {
     if (!next) return;
     if (next->fading) filter(*active, "remove", "@fadeout");
+    following.drop();
     next->cueing = next->sought = next->cued = next->fading = false;
 }
 void Playback::dropNext() {
+    following.drop();
     if (!next) return;
     uncueNext();
     silence(*next->deck);
@@ -1719,6 +2123,10 @@ bool Playback::endKnown() {
     mpv_free_node_contents(&state);
     return endFound = reached.value_or(true);
 }
+bool Playback::blendHeld() const {
+    // Previous and Next wait for the folder. Don't start another track meanwhile.
+    return stepping || paused || scrubbing || holding || seekInProgress() || unproven || duration <= 0;
+}
 void Playback::updateBlend() {
     if (!loaded || hasVideo || completed) return;
     // mpv reports the end of a track before its last sound is heard. Ending the blend
@@ -1726,9 +2134,8 @@ void Playback::updateBlend() {
     if (outgoing && !seekInProgress() && position >= blendEnd) endBlend();
     // The sleep timer's last file, or its fade, never blends into another track, and another
     // track would end the loop, or a mark waiting for its end.
-    if (!crossfade || completionPolicy() != "always" || clipEditing || sleepFade || sleep.stopsAfterThisFile() || abLoop.active()) { dropNext(); return; }
-    // Previous and Next wait for the folder. Don't start another track meanwhile.
-    if (stepping || paused || scrubbing || holding || seekInProgress() || duration <= 0) return;
+    if (!crossfade || completionPolicy() != "always" || clipEditing || sleepFade || sleep.stopsAfterThisFile() || abLoop.active() || opening()) { dropNext(); return; }
+    if (blendHeld()) return;
     constexpr double lead = 10;
     const double left = duration - position;
     const double longest = qMin(double(crossfade), (duration - startedAt) / 2);
@@ -1740,12 +2147,14 @@ void Playback::updateBlend() {
         return;
     }
     if (!next) {
-        if (!noBlend && !findingNext) { findingNext = true; scanFolder(); }
+        if (!noBlend && !findingNext && !following.waiting()) { findingNext = true; scanFolder(); }
         return;
     }
     if (!next->loaded || (next->cueing && !next->cued)) return;
     // The fades need the real end, not an estimate that mpv corrects later.
     if (!endKnown()) return;
+    // Its drive takes too long to say whether the file is still there. Playing on finds what follows then.
+    if (following.waiting() && left < next->length - .5) { dropNext(); noBlend = true; return; }
     // A correction to the duration or a late start needs other fades.
     if (!next->cued || next->setting != crossfade || std::abs(next->ending - duration) > .1 || left < next->length - .5) {
         cueNext(left);
@@ -1763,25 +2172,29 @@ void Playback::updateBlend() {
         if (!next->fading) { dropNext(); noBlend = true; }
         return;
     }
-    if (left > next->length) return;
-    // The file can disappear while it waits. Playing on finds what follows then.
-    if (!QFileInfo(next->path).isReadable()) { dropNext(); noBlend = true; return; }
-    startBlend();
+    if (left > next->length || following.waiting()) return;
+    // The file can disappear while it waits, so this is asked last. Playing on finds what follows then.
+    following.ask([path = next->file.path] { return QFileInfo(path).isReadable(); }, [this](bool there) {
+        if (!there) { dropNext(); noBlend = true; }
+        // It's asked again if playback was held or moved back before a late answer.
+        else if (!blendHeld() && duration - position <= next->length) startBlend();
+    });
 }
 void Playback::startBlend() {
     const Next incoming = *std::exchange(next, std::nullopt);
     endBlend();
     int hold = 0;
     mpv_set_property(incoming.deck->client.get(), "pause", MPV_FORMAT_FLAG, &hold);
+    incoming.deck->pause = Deck::Pause::None;
     // The rest of the track is still heard, so it counts as finished.
-    position = duration;
+    reach(duration);
     sleep.finishFile();
     // Panels clean up through handle(), so change players after this.
-    resetMedia(incoming.path);
+    resetMedia(incoming.file.path);
     outgoing = std::exchange(active, incoming.deck);
     blendEnd = incoming.start + incoming.length + .1;
     blend = Blend{incoming.ending - incoming.length, incoming.start, incoming.length, incoming.linear};
-    beginFile(incoming.path);
+    beginFile(incoming.file);
     fileLoaded(incoming.start);
 }
 void Playback::endBlend() {
@@ -1926,9 +2339,15 @@ void Playback::drain() {
         }
         if (event->event_id == MPV_EVENT_START_FILE) {
             deck.started = static_cast<mpv_event_start_file *>(event->data)->playlist_entry_id;
-            deck.ended = false;
+            deck.ended = deck.wentOn = false;
+            deck.stood = 0;
         }
         if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == editReply) --deck.edits;
+        if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == cacheReply) {
+            // Normally about a second is there. Not every file says.
+            if (&deck == active) lowCache = event->error >= 0 && *static_cast<double *>(static_cast<mpv_event_property *>(event->data)->data) < .4;
+            continue;
+        }
         if (event->event_id == MPV_EVENT_AUDIO_RECONFIG && !deck.edits) deck.equalizer->outputChanged();
         if (event->event_id == MPV_EVENT_AUDIO_RECONFIG) askForOutput(deck);
         if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == outputReply) {
@@ -1943,29 +2362,45 @@ void Playback::drain() {
             devicesSettling.start();
             continue;
         }
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART) deck.showed(speed());
         if (event->event_id == MPV_EVENT_SEEK) {
+            // This can be a seek of mpv's own, as for another decoder.
+            deck.repeatPause();
             // mpv only reports a change, so an end that a seek reaches again could go unnoticed.
             deck.ended = false;
             mpv_unobserve_property(deck.client.get(), endReply);
             mpv_observe_property(deck.client.get(), endReply, "eof-reached", MPV_FORMAT_FLAG);
         }
-        if (event->event_id == MPV_EVENT_PROPERTY_CHANGE || (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == pauseReply)) {
+        const bool pauseAnswered = event->event_id == MPV_EVENT_GET_PROPERTY_REPLY &&
+            (event->reply_userdata == pauseReply || event->reply_userdata == pauseChangedReply);
+        if (event->event_id == MPV_EVENT_PROPERTY_CHANGE || pauseAnswered) {
             const auto *p = static_cast<mpv_event_property *>(event->data);
             const bool known = event->error >= 0 && p->format == MPV_FORMAT_FLAG;
-            if (event->event_id == MPV_EVENT_GET_PROPERTY_REPLY) --deck.pauses;
+            if (event->reply_userdata == pauseReply) --deck.pauses;
             if (qstrcmp(p->name, "eof-reached") == 0) {
                 deck.ended = false;
                 // A report can be out of date, as when another file has loaded since. Ask before acting on it.
-                if (known && *static_cast<int *>(p->data)) askIfEnded(deck);
+                if (known && *static_cast<int *>(p->data)) {
+                    deck.stood = deck.still.isValid() ? deck.still.elapsed() / 1000. * deck.stillSpeed : 0;
+                    askIfEnded(deck);
+                }
             }
-            // Until mpv has answered every request, it can still report what it did before them.
-            if (qstrcmp(p->name, "pause") == 0 && known && !deck.pauses) deck.paused = *static_cast<int *>(p->data);
+            if (qstrcmp(p->name, "time-pos") == 0) deck.showed(speed());
+            // mpv only reports that it may have changed, so ask.
+            if (qstrcmp(p->name, "pause") == 0 && !pauseAnswered) mpv_get_property_async(deck.client.get(), pauseChangedReply, "pause", MPV_FORMAT_FLAG);
+            // Until mpv has answered every request, it can still say what it did before them. By itself it only pauses.
+            // While it plays to show the next frame, Player still counts as paused.
+            if (pauseAnswered && known && !deck.pauses && !deck.paused() && *static_cast<int *>(p->data)) {
+                deck.pause = Deck::Pause::Own;
+                // At the end of the file, mpv doesn't say so again if it did before.
+                if (&deck == active) askIfEnded(deck);
+            }
         }
         if (&deck != active) {
             handleOther(deck, *event);
             continue;
         }
-        if (loaded && event->event_id == MPV_EVENT_GET_PROPERTY_REPLY && event->reply_userdata == pauseReply && !deck.pauses) {
+        if (loaded && pauseAnswered && !deck.pauses) {
             paused = completed || scrubbing || pausedNow();
             dirty = true;
         }
@@ -1976,13 +2411,20 @@ void Playback::drain() {
         }
         if (event->event_id == MPV_EVENT_SEEK && seekState == SeekState::Accepted) {
             seekState = SeekState::Started;
+            deck.wentOn = false;
             resumeIfWaiting();
+        } else if (event->event_id == MPV_EVENT_SEEK && seekState != SeekState::Sent) {
+            // Player didn't ask for this one. A time other than the length shows that mpv had another reason.
+            deck.wentOn = true;
         }
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && seekState == SeekState::Started) {
             seekState = SeekState::Landed;
             askForPosition();
+            landingTimer.start();
             emit subtitleLineChanged();
         }
+        // After a jump to the place where the file opens, reach() decides that.
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && loaded && seekState == SeekState::Landed && (!unproven || sentTo < 0)) openingLanded();
         // A seek Player didn't send rebuilds the filters as they were last written. When another seek
         // is on its way, its own restart follows.
         if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && seekState == SeekState::Landed) deck.equalizer->rebuilt();
@@ -2007,10 +2449,8 @@ void Playback::drain() {
         } else if (event->event_id == MPV_EVENT_END_FILE) {
             auto *end = static_cast<mpv_event_end_file *>(event->data);
             if (end->reason == MPV_END_FILE_REASON_ERROR && end->playlist_entry_id == deck.requested) {
-                if (end->error == MPV_ERROR_NOTHING_TO_PLAY && openAnotherTrack()) continue;
-                const auto name = QFileInfo(file).fileName();
-                showHistory();
-                fail(playbackFailure(end->error, name));
+                if (end->error == MPV_ERROR_NOTHING_TO_PLAY) openAnotherTrack(end->error);
+                else giveUp(end->error);
             }
         } else if (event->event_id == MPV_EVENT_SET_PROPERTY_REPLY && event->reply_userdata == pauseReply && event->error < 0) {
             fail(mpv_error_string(event->error));
@@ -2043,7 +2483,6 @@ void Playback::drain() {
                 videoAspect = *static_cast<double *>(p->data);
                 emit videoAspectChanged();
             }
-            if (name == "pause" && !deck.pauses) paused = completed || scrubbing || pausedNow();
             if (name == "sub-visibility") {
                 subtitles = *static_cast<int *>(p->data);
                 // Hiding subtitles hides both lines.
@@ -2108,18 +2547,19 @@ void Playback::removeSleepFade() {
     for (const auto &[deck, value] : placed) filter(*deck, "remove", "@sleepfade", false);
 }
 void Playback::stopForSleep() {
-    // Capture the end of the fade before showHistory saves progress and stops both decks.
+    // Capture the end of the fade before closing the file saves progress and stops both decks.
     if (loaded && !paused) {
         setPaused(true);
         settledPosition();
     }
-    showHistory();
+    choosing.drop();
+    closeFile();
     emit indicatorRequested("sleep", tr("Sleep timer ended"), -1);
 }
 void Playback::requestPreview(double seconds) {
     if (!loaded || !hasVideo || duration <= 0 || !std::isfinite(seconds)) return;
     const qint64 next = qRound64(qBound(0., seconds, duration) * 1000000.);
-    if (next == desiredUsec && (next == previewUsec || decoder.state() != QProcess::NotRunning)) return;
+    if (next == desiredUsec && (next == previewUsec || decoder)) return;
     desiredUsec = next;
     if (const auto *hit = thumbnails.object(next)) {
         refine.stop();
@@ -2142,13 +2582,13 @@ void Playback::clearPreview() {
     previewApproximate = false;
     desiredUsec = -1;
     decodingFile.clear();
-    if (decoder.state() != QProcess::NotRunning) decoder.kill();
+    MediaExtraction::stop(decoder);
     previewUsec = -1;
     preview.clear();
     emit previewChanged();
 }
 void Playback::startPreview(bool draft) {
-    if (desiredUsec < 0 || decoder.state() != QProcess::NotRunning) return;
+    if (desiredUsec < 0 || decoder) return;
     decodingUsec = desiredUsec;
     decodingFile = file;
     decodingDraft = draft;
@@ -2166,5 +2606,16 @@ void Playback::startPreview(bool draft) {
                    : "tpad=stop_mode=clone:stop=1,trim=start=0,scale=384:216:force_original_aspect_ratio=decrease")
          << "-fps_mode" << "passthrough"
          << "-f" << "image2pipe" << "-c:v" << "mjpeg" << "-threads" << "1" << "pipe:1";
-    decoder.start("ffmpeg", args);
+    MediaExtraction::run(this, decoder, "ffmpeg", args, [this](const QByteArray &data) { decoded(data); });
+}
+void Playback::decoded(const QByteArray &data) {
+    if (const auto image = QImage::fromData(data); decodingFile == file && !image.isNull()) {
+        if (!decodingDraft) thumbnails.insert(decodingUsec, new QImage(image));
+        // Show intermediate frames during continuous motion. Never replace a cache hit
+        // at the pointer with an older in-flight result.
+        if (previewUsec != desiredUsec || previewApproximate) showPreview(decodingUsec, image, decodingDraft);
+    }
+    if (previewUsec == desiredUsec && !previewApproximate) return;
+    if (decodingFile != file || decodingUsec != desiredUsec) startPreview(refine.isActive());
+    else if (decodingDraft && !refine.isActive()) startPreview(false);
 }

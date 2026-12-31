@@ -11,6 +11,8 @@ Rectangle {
     required property string checkStatus
     // A file Player can open is being dragged over the window.
     property bool dragging: false
+    // Says which file is opening, once that takes long.
+    required property string opening
     // The model knows before the rows load, so opening a full History never flashes the empty one.
     readonly property bool empty: visible && historyModel.empty
     function takeFocus() { emptyScreen.item ? emptyScreen.item.takeFocus() : search.forceActiveFocus() }
@@ -18,6 +20,7 @@ Rectangle {
     signal settingsRequested()
     signal updatesRequested()
     signal queueRequested()
+    signal createRequested(var files)
     color: ui.background
     readonly property bool editing: visible && search.activeFocus
     readonly property bool modalOpen: details.shown || options.visible || confirm.shown || unavailable.shown || mismatch.shown
@@ -31,27 +34,59 @@ Rectangle {
     readonly property string clearLabel: mediaFilter === 2 ? qsTr("Clear audio history")
         : mediaFilter === 1 ? qsTr("Clear video history") : qsTr("Clear all history")
     readonly property bool filtering: !!search.text.trim()
-    readonly property var results: groups.filter(group => mediaFilter === 0 || group.audio === (mediaFilter === 2)).map(group => ({
+    readonly property var named: groups.filter(group => mediaFilter === 0 || group.audio === (mediaFilter === 2)).map(group => ({
         group: group,
         rows: filtering ? group.history.filter(entry => historyModel.matches(
             [entry.name, entry.show, entry.title, entry.artist, group.displayFolder, entry.chapter].join(" "), search.text)) : group.history
     })).filter(match => match.rows.length)
+    // What was said in the videos comes after the names, by show. A show that has both stays in one place.
+    readonly property var spoken: filtering && mediaFilter !== 2 ? historyLines.groups : []
+    readonly property var results: {
+        if (!spoken.length) return named
+        const linesOf = group => group.audio ? null : spoken.find(lines => lines.folder === group.folder) ?? null
+        const others = groups.filter(group => linesOf(group) && !named.some(match => match.group === group))
+        return named.map(match => ({ group: match.group, rows: match.rows, lines: linesOf(match.group) }))
+            .concat(others.map((group, index) => ({ group: group, rows: [], lines: linesOf(group), heads: !index && named.length > 0 })))
+    }
+    onGroupsChanged: if (visible) historyLines.setCards(groups)
+    Binding { target: historyLines; property: "query"; value: search.text }
+    Binding { target: historyLines; property: "active"; value: home.visible && home.filtering }
+    // Someone who types the name of a show doesn't want all files read.
+    Binding { target: historyLines; property: "mayRead"; value: home.named.length === 0 }
+    // Coming back from a line, the search is as it was.
+    property bool returning: false
+    property real leftAt: 0
+    function lookUp(path, time) {
+        leftAt = cards.contentY
+        playback.lookUp(path, time)
+    }
     readonly property int count: groups.reduce((total, group) => total + group.history.length, 0)
-    readonly property int matches: results.reduce((total, match) => total + match.rows.length, 0)
+    readonly property int matches: named.reduce((total, match) => total + match.rows.length, 0)
     function showOptions(entry) {
         options.entry = entry
         options.open()
         bookmarks.positionViewAtBeginning()
     }
-    function reveal(folder) {
-        if (!historyModel.reveal(folder)) unavailable.open()
+    function nextFile(group) {
+        const rev = tvmaze.revision
+        if (group.audio || !tvmaze.options.order || !group.watched || !group.available) return group.next
+        const index = tvmaze.adjacent(group.path, group.filenames, 1)
+        return index >= 0 ? group.folder + "/" + group.filenames[index] : ""
     }
+    // What a card continues with: its file, or the next one once that is finished.
+    function continuation(group) { return group.watched && nextFile(group) || group.path }
+    readonly property var lastGroup: groups.find(group => !group.audio) ?? null
+    // The last video, or empty when its card can't continue. It stays while its folder is read, which
+    // also happens whenever a video closes. Player would lose its place as the app that played last.
+    readonly property string lastVideo: lastGroup && (lastGroup.loading || lastGroup.available && !lastGroup.place) ? continuation(lastGroup) : ""
     onVisibleChanged: {
         historyModel.setWatching(visible)
         if (visible) {
-            search.clear()
+            if (!returning) search.clear()
             cards.toTop()
             takeFocus()
+            if (returning) Qt.callLater(() => { page.forceLayout(); cards.contentY = Math.max(0, Math.min(home.leftAt, cards.contentHeight - cards.height)) })
+            returning = false
         } else {
             // A hidden field would still take Space and the arrows from the player.
             search.focus = false
@@ -300,7 +335,9 @@ Rectangle {
         id: cards
         objectName: "historyList"
         visible: !historyModel.empty
-        anchors { top: notice.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
+        // The list ends above this notice, which can stay for long.
+        anchors { top: notice.bottom; bottom: opening.visible ? opening.top : parent.bottom; left: parent.left; right: parent.right }
+        anchors.bottomMargin: opening.visible ? 8 : 0
         clip: true; contentWidth: width; contentHeight: page.height
         flickableDirection: Flickable.VerticalFlick
         ScrollBar.vertical: ScrollBar { width: 7 }
@@ -370,7 +407,9 @@ Rectangle {
                             objectName: "historyCount"
                             Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 4
                             Layout.maximumWidth: pinnedTitle.visible ? Math.max(0, notice.cardLeft - home.inset - titleLabel.implicitWidth - 20) : Infinity
-                            text: home.filtering || home.mediaFilter ? qsTr("%1 of %2 files").arg(home.matches).arg(home.count)
+                            text: home.filtering && !home.matches && home.mediaFilter !== 2 && historyLines.summary ? historyLines.summary
+                                : home.filtering || home.mediaFilter ? [qsTr("%1 of %2 files").arg(home.matches).arg(home.count),
+                                    home.spoken.length || historyLines.reading ? historyLines.summary : ""].filter(Boolean).join("  ·  ")
                                 : home.count === 1 ? qsTr("1 file") : qsTr("%1 files").arg(home.count)
                             color: ui.muted; font.pixelSize: 12; elide: Text.ElideRight
                         }
@@ -390,7 +429,7 @@ Rectangle {
                             objectName: "historySearch"
                             Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredHeight: home.compact ? 30 : 38
                             leftPadding: 34; rightPadding: 32; font.pixelSize: 13
-                            placeholderText: home.narrow ? qsTr("Search history") : qsTr("Search history · words in any order")
+                            placeholderText: home.narrow ? qsTr("Search history") : qsTr("Search history and lines · words in any order")
                             Accessible.name: qsTr("Search history")
                             color: ui.text; placeholderTextColor: ui.surface(.35)
                             selectionColor: home.accent; selectedTextColor: ui.accentInk
@@ -405,6 +444,14 @@ Rectangle {
                             }
                             cursorDelegate: Rectangle { width: 2; color: home.accent; visible: search.activeFocus && search.cursorVisible }
                             Keys.onEscapePressed: { clear(); focus = false }
+                            // Says how it went once, when nothing more is coming.
+                            readonly property string outcome: activeFocus && home.filtering && home.mediaFilter !== 2 && !historyLines.working ? historyLines.summary : ""
+                            onOutcomeChanged: if (outcome && Accessible.announce) Accessible.announce(outcome)
+                            // Without a name like that, the first line is what was meant.
+                            onAccepted: {
+                                const first = home.matches ? null : home.spoken[0]
+                                if (first && !first.away) home.lookUp(first.lines[0].path, first.lines[0].time)
+                            }
                             onTextChanged: { historyModel.collapseAll(); cards.toTop() }
                         }
                         Action {
@@ -426,17 +473,45 @@ Rectangle {
                             }
                         }
                     }
+                    // What wasn't searched, and a way to do it.
+                    Flow {
+                        id: rest
+                        readonly property int unread: home.filtering && home.mediaFilter !== 2 && historyLines.searching && !historyLines.reading ? historyLines.unread : 0
+                        readonly property string note: home.filtering && home.mediaFilter !== 2 && (!home.matches || home.spoken.length) ? [historyLines.awayNote, historyLines.unreadNote].filter(Boolean).join("\n") : ""
+                        visible: unread > 0 || !!note
+                        Layout.fillWidth: true; Layout.topMargin: home.compact ? 0 : -8
+                        spacing: 10
+                        Action {
+                            objectName: "historySearchRest"
+                            visible: rest.unread > 0; glyph: "search"
+                            text: rest.unread === 1 ? qsTr("Search dialogue in 1 episode") : qsTr("Search dialogue in %1 episodes").arg(rest.unread)
+                            onClicked: { historyLines.readAll(); search.forceActiveFocus() }
+                        }
+                        Text {
+                            objectName: "historySearchNote"
+                            visible: !!text; text: rest.note; textFormat: Text.PlainText
+                            width: Math.min(implicitWidth, rest.width); topPadding: 8; wrapMode: Text.Wrap
+                            color: ui.muted; font.pixelSize: 12
+                        }
+                    }
                     Column {
-                        Layout.fillWidth: true; visible: home.matches === 0; spacing: 8
+                        Layout.fillWidth: true; visible: home.results.length === 0 && !(home.filtering && historyLines.working); spacing: 8
                         Text {
                             width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                            text: qsTr("No matching files")
+                            text: historyLines.searching && !historyLines.unread && home.mediaFilter !== 2 ? qsTr("No matching files or lines") : qsTr("No matching files")
                             color: ui.text; font.pixelSize: 16; font.weight: Font.Medium
                         }
                         Text {
                             visible: !home.compact
                             width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                             text: qsTr("Try fewer words or a different filename or folder.")
+                            color: ui.muted; font.pixelSize: 13
+                        }
+                        Text {
+                            objectName: "historySearchWordless"
+                            visible: !!text; textFormat: Text.PlainText
+                            width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                            text: home.filtering && home.mediaFilter !== 2 && !historyLines.unread ? historyLines.wordlessNote : ""
                             color: ui.muted; font.pixelSize: 13
                         }
                         Action {
@@ -456,11 +531,11 @@ Rectangle {
     }
     Loader {
         id: emptyScreen
-        anchors.fill: cards
+        anchors { top: cards.top; bottom: parent.bottom; left: parent.left; right: parent.right }
         active: home.empty
         sourceComponent: EmptyHistory {
             dragging: home.dragging
-            reserved: removal.visible ? removal.height + removal.anchors.bottomMargin : 0
+            reserved: opening.visible ? home.height - opening.y : removal.visible ? home.height - removal.y : 0
             onOpenRequested: playback.chooseFile()
         }
         onLoaded: if (!home.modalOpen) item.takeFocus()
@@ -504,14 +579,22 @@ Rectangle {
         property real space: home.usualCardHeight
         property bool guessed: true
         x: home.inset; width: cards.width - 2 * home.inset
-        height: card ? card.height : space
+        // The first show that is only here for its lines has a heading above it.
+        readonly property int head: modelData.heads ? 34 : 0
+        height: head + (card ? card.height : space)
+        Text {
+            visible: slot.head > 0
+            y: 6; text: qsTr("Lines"); color: ui.text; font.pixelSize: 16; font.weight: Font.DemiBold
+            Accessible.role: Accessible.Heading; Accessible.name: text
+        }
         // Tab goes on to the next card, or around to the first or last. A screen reader can go to any of them.
         readonly property bool wanted: index === 0 || index === cardSlots.count - 1 || shell.screenReader
             || home.focusedCard >= 0 && Math.abs(index - home.focusedCard) <= 1
             || y > 0 && y + space > cards.contentY - 240 && y < cards.contentY + cards.height + 240
         readonly property string shape: JSON.stringify([width, home.narrow, tvmaze.options.posters, tv, group.audio, group.title,
             group.show, group.artist, group.format, group.episodeLabel, group.chapter, group.duration > 0, group.place, group.placeText,
-            group.expanded ? group.files.length : -1, home.filtering ? modelData.rows.length : 0, group.history.length])
+            group.expanded ? group.files.length : -1, home.filtering ? modelData.rows.length : 0, group.history.length,
+            modelData.lines ? [modelData.lines.lines.map(line => line.spoken), modelData.lines.more, modelData.lines.wordlessNote] : 0])
         onWantedChanged: if (wanted) load(); else Qt.callLater(slot.unload)
         onShapeChanged: recall()
         Component.onCompleted: { recall(); if (wanted) load() }
@@ -569,18 +652,12 @@ Rectangle {
             readonly property var group: slot.group
             readonly property bool multipleTracks: group.audio && group.history.length > 1
             readonly property var tv: slot.tv
-            readonly property string nextFile: {
-                const rev = tvmaze.revision
-                if (group.audio || !tvmaze.options.order || !group.watched || !group.available) return group.next
-                const index = tvmaze.adjacent(group.path, group.filenames, 1)
-                return index >= 0 ? group.folder + "/" + group.filenames[index] : ""
-            }
-            readonly property bool hasNext: group.watched && !!nextFile
+            readonly property bool hasNext: group.watched && !!home.nextFile(group)
             readonly property int paddingX: home.narrow ? 13 : 22
             readonly property int paddingY: home.narrow ? 12 : 17
             readonly property int summaryHeight: Math.max(body.implicitHeight, group.audio ? art.width : 0) + 2 * paddingY
-            width: slot.width
-            height: summaryHeight + (fileList.visible ? fileList.height : 0)
+            y: slot.head; width: slot.width
+            height: summaryHeight + (fileList.visible ? fileList.height : 0) + (lineList.visible ? lineList.height : 0)
             onHeightChanged: if (!slot.gone) Qt.callLater(slot.remember)
             function layOut() { body.ensurePolished() }
             radius: 16; color: ui.surface(.035)
@@ -646,7 +723,7 @@ Rectangle {
                 }
                 // Round just the two outside corners without clipping the poster's right edge.
                 Repeater {
-                    model: card.group.audio ? 0 : fileList.visible ? 1 : 2
+                    model: card.group.audio ? 0 : fileList.visible || lineList.visible ? 1 : 2
                     Canvas {
                         required property int index
                         property color canvasColor: ui.background
@@ -743,12 +820,12 @@ Rectangle {
                         text: card.group.displayFolder; textFormat: Text.PlainText
                         font.pixelSize: 11; font.underline: !parent.away; color: ui.muted; elide: Text.ElideMiddle
                         Accessible.role: parent.away ? Accessible.StaticText : Accessible.Link
-                        Accessible.onPressAction: if (!parent.away) home.reveal(card.group.folder)
+                        Accessible.onPressAction: if (!parent.away) historyModel.reveal(card.group.folder)
                     }
                     HistoryGlyph { visible: !parent.away; implicitWidth: 12; implicitHeight: 12; symbol: "external" }
                     Item { Layout.fillWidth: true; Layout.preferredWidth: 0 }
                     HoverHandler { enabled: !parent.away; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { enabled: !parent.away; onTapped: home.reveal(card.group.folder) }
+                    TapHandler { enabled: !parent.away; onTapped: historyModel.reveal(card.group.folder) }
                 }
                 Rectangle {
                     visible: card.group.duration > 0
@@ -797,8 +874,8 @@ Rectangle {
                     Action {
                         objectName: "locateFolder"
                         visible: !!card.group.place
-                        // Waiting for a drive is the usual case. Finding a moved folder is the only way back.
-                        primary: card.group.place === "missing"; glyph: "folder"
+                        // Outlined on every card, also where it's the only way back. The filled button is the one that plays.
+                        glyph: "folder"
                         width: Math.min(implicitWidth, body.width - seeFiles.width - parent.spacing)
                         text: qsTr("Locate Folder…")
                         hint: qsTr("Choose where this folder is now")
@@ -815,7 +892,7 @@ Rectangle {
                             : !card.group.watched ? (body.width < 290 ? qsTr("Continue") : qsTr("Continue Watching"))
                             : !card.hasNext ? qsTr("Play Again") : card.group.audio ? qsTr("Play Next Track") : qsTr("Play Next File")
                         enabled: !card.group.loading && card.group.available
-                        onClicked: home.playFile(card.hasNext ? card.nextFile : card.group.path)
+                        onClicked: home.playFile(home.continuation(card.group))
                     }
                     Action {
                         id: seeFiles
@@ -837,10 +914,34 @@ Rectangle {
                 group: card.group
                 rows: group.expanded ? group.files
                     : home.filtering && (!group.audio || card.multipleTracks) ? card.modelData.rows : []
-                viewport: cards; cardY: card.slot.y
+                viewport: cards; cardY: card.slot.y + card.y
                 onOptions: entry => home.showOptions(entry)
             }
+            HistoryLines {
+                id: lineList
+                y: card.summaryHeight + (fileList.visible ? fileList.height : 0); width: parent.width
+                lines: card.modelData.lines ?? null
+                onChosen: (path, time) => home.lookUp(path, time)
+                onMoreRequested: historyLines.showMore(card.group.folder)
+                onCreateRequested: files => home.createRequested(files)
+            }
             Rectangle { anchors.fill: parent; radius: parent.radius; color: "transparent"; border.color: ui.surface(.13) }
+        }
+    }
+    Rectangle {
+        id: opening
+        objectName: "historyOpening"
+        visible: home.opening.length > 0
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: removal.visible ? removal.top : parent.bottom }
+        anchors.bottomMargin: removal.visible ? 8 : removal.anchors.bottomMargin
+        width: Math.min(home.width - 24, openingText.implicitWidth + 32)
+        height: removal.height
+        radius: 12; color: ui.panel; border.color: ui.track
+        Text {
+            id: openingText
+            anchors { left: parent.left; right: parent.right; margins: 16; verticalCenter: parent.verticalCenter }
+            text: home.opening; textFormat: Text.PlainText; elide: Text.ElideMiddle
+            color: ui.text; font.pixelSize: 13
         }
     }
     Rectangle {
@@ -920,7 +1021,7 @@ Rectangle {
                 Action {
                     id: remove
                     objectName: "historyRemoveFile"
-                    glyph: "trash"; destructive: true; plain: !actions.stacked
+                    glyph: "trash"; destructive: true
                     Layout.fillWidth: actions.stacked
                     text: qsTr("Remove from History"); visible: !!options.entry.recent
                     onClicked: { options.close(); historyModel.removeFile(options.entry.path) }
@@ -938,7 +1039,7 @@ Rectangle {
                     glyph: "external"; Layout.fillWidth: actions.stacked
                     text: Qt.platform.os === "osx" ? qsTr("Show in Finder") : qsTr("Show in folder")
                     enabled: !!options.entry.available
-                    onClicked: { options.close(); if (!historyModel.revealFile(options.entry.path)) unavailable.open() }
+                    onClicked: { options.close(); historyModel.revealFile(options.entry.path) }
                 }
             }
         }

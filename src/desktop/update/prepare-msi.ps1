@@ -26,6 +26,16 @@ foreach ($required in @($registration, $icon, (Join-Path $Payload 'player.exe'),
                         (Join-Path $Payload 'language-LICENSE.txt'))) {
     if (!(Test-Path -LiteralPath $required -PathType Leaf)) { throw "Missing $required" }
 }
+# Helpers built with CPU variants load their CPU code from these folders and can't run without it.
+# The baseline variant must be there, so a payload can't pass on a runner that has faster ones.
+$variants = Join-Path $Build 'ggml-variants.txt'
+if ((Test-Path -LiteralPath $variants) -and (Get-Content -LiteralPath $variants -Raw).Trim() -eq 'ON') {
+    foreach ($engine in 'whisper-cpu', 'translate-cpu') {
+        if (!(Test-Path -LiteralPath (Join-Path $Payload "$engine\ggml-cpu-x64.dll") -PathType Leaf)) {
+            throw "Missing the baseline CPU variant in $engine"
+        }
+    }
+}
 & wix build (Join-Path $here 'windows\Player.wxs') $registration -arch $Arch.ToLowerInvariant() `
     -d "Version=$product" -d "Payload=$((Resolve-Path -LiteralPath $Payload).Path)" `
     -d "Marker=$(Join-Path $here 'windows\Player.installed')" -d "Icon=$icon" -o $Output

@@ -25,6 +25,7 @@ ExternalProject_Add(translation-runtime
         "-DCMAKE_PREFIX_PATH=${translation_prefixes}"
         "-DPLAYER_OUTPUT_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}"
         "-DFETCHCONTENT_SOURCE_DIR_LLAMACPP=${FETCHCONTENT_SOURCE_DIR_LLAMACPP}"
+        "-DPLAYER_GGML_VARIANTS=${PLAYER_GGML_VARIANTS}"
     BUILD_COMMAND "${CMAKE_COMMAND}" --build <BINARY_DIR> --config "$<IF:$<BOOL:$<CONFIG>>,$<CONFIG>,Release>" --target player-translate --parallel 3
     BUILD_ALWAYS TRUE
     BUILD_BYPRODUCTS "${translation_helper}"

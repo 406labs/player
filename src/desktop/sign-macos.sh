@@ -17,7 +17,7 @@ extension="$app/Contents/PlugIns/PlayerThumbnails.appex"
 if [[ -d "$extension" ]]; then
     codesign "${flags[@]}" --entitlements "$(dirname "$0")/macos/Thumbnails.entitlements" "$extension"
 fi
-for item in "$app"/Contents/Frameworks/*.framework "$app"/Contents/Helpers/{ffmpeg,ffprobe,player-whisper,player-translate} "$app"; do
+for item in "$app"/Contents/Frameworks/*.framework "$app"/Contents/Helpers/{ffmpeg,ffprobe,player-whisper,player-translate,PlayerMediaKey.app} "$app"; do
     codesign "${flags[@]}" "$item"
 done
 codesign --verify --deep --strict "$app"

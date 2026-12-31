@@ -4,6 +4,64 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, write a short single-level `-` list with the biggest changes first. Start each item with a bold name of a few words, then say in a sentence or two what people notice. Keep steps they must take, such as a new key or a moved profile. End with how many other fixes there are, if any, and a **See every change** link that compares the two tags. The app shows bold, code, links, paragraphs and `###` headings. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.14.0-beta.2 (2026-12-31)
+
+The faster subtitles from beta.1 still need a try on real Windows and Linux PCs. New since beta.1:
+
+- **Find a line of dialogue.** Type a few words you remember into the search in the episode list or in History. Player shows the episode and the time, opens it right there and can take you back to where you were.
+- **Several languages in one video.** Player now writes subtitles in the language people speak in each part of a video, and the track says which ones are in it, for example **English and Spanish · Transcribed**. A video with other languages takes longer, even if they're only in songs. To keep the old speed, choose the language under **Spoken language**.
+- **Next video.** It now plays right away, even when the drive of the last one has stopped answering.
+- **Paused means paused.** Paused songs and videos stay at their end until you press play, and a video you moved to its end no longer starts over when you do. A video also stays paused when you jump right after stepping through single frames.
+- **Quit from anywhere.** On Windows and Linux, Ctrl+Q now quits Player even while Settings, a question or a menu is open.
+- **Even out loudness.** If measuring a video fails, Player tries again, so the video no longer keeps its uneven volume.
+- **History buttons.** **Locate Folder…** and **Remove from History** now look the same everywhere.
+
+[See every change](https://github.com/406labs/player/compare/v1.14.0-beta.1...v1.14.0-beta.2)
+
+## 1.14.0-beta.1 (2026-12-31)
+
+This beta is mainly for trying the faster subtitles on real Windows and Linux PCs.
+
+- **Faster subtitles on Windows and Linux.** Creating and translating subtitles now uses the fastest code your Intel or AMD processor can run. Older processors still work.
+- **Keep creating subtitles.** When you leave a video while Player is creating its subtitles, it asks whether to keep going and shows the progress.
+- **No more freezes with slow drives.** When a drive stops answering, you can keep using Player, open something else or quit. If a file takes more than a second to open, Player shows its name.
+- **More exact Skip buttons.** Skip Outro goes to the end of the last card, or to the end of the file when the credits do. Skip Intro and Skip Break find the right frame in more episodes. Episodes Player already knows get the better times too.
+- **Copies and dubs.** The Skip buttons no longer mistake a copy or a dub for another episode.
+- **Unfinished downloads.** Jumping to a part that's missing no longer marks the file as watched.
+- **Continuing a video.** It no longer shows a picture from the beginning first.
+
+[See every change](https://github.com/406labs/player/compare/v1.13.0...v1.14.0-beta.1)
+
+## 1.13.0 (2026-12-29)
+
+- **Play/Pause key.** Continue your last video with the Play/Pause key while Player shows History. On a Mac, the key also works after you quit Player. Turn it on in **Settings → Video → Continue the last video with the Play/Pause key**.
+- **Saved places.** Videos no longer open paused at their end instead of where you stopped.
+- **Subtitles on network drives.** After you change the subtitle track, lines no longer go missing in parts you've already watched.
+- **Unfinished downloads.** A file that ends too early keeps your place. It no longer counts as watched or starts the next episode.
+- **Earlier Skip Intro.** The button no longer appears up to half a minute late when an opening varies between episodes.
+- **More exact outros.** Skip buttons follow the picture further where the sound alone misses the edge.
+- **Clicks on the timeline.** The time no longer stands still for three seconds in videos with very few pictures per second.
+- **Slow drives.** A file that takes long to read no longer keeps the next one from getting its even loudness or its picture in the media controls.
+
+**Plus 3 other fixes.** [See every change](https://github.com/406labs/player/compare/v1.12.0...v1.13.0)
+
+## 1.12.0 (2026-12-28)
+
+- **Skip every segment.** Player now also finds the short breaks some shows have in the middle, and episodes with several intros or outros. Each one has its own mark on the timeline and its own button. Choose what Player skips on its own in **Settings → Video → Skippable segments**.
+- **Exact skips.** Where the picture has a clear cut, the button appears with the first frame of a segment and the skip ends right after the last.
+- **Subtitles for a whole season.** Choose **File → Create Subtitles → For Files…** and select the episodes. Player works through them one at a time while you watch. [How it works](https://github.com/406labs/player/blob/main/src/desktop/README.md#several-videos-at-once)
+- **Language detection.** Player can find out which language a subtitle track is in, even if its label is missing or wrong. It needs a 2.5 MB download in **Settings → Subtitles → Offline models**.
+- **Clearer subtitle form.** **Create subtitles** says what each choice is for, and tells you when the video already has the subtitles you want.
+- **Tidier Settings.** The **General** options are now in the **Video**, **Audio** and **Subtitles** tabs. Player can remember your audio track and your subtitles separately.
+- **More outros found.** Player recognizes outros it used to miss, and no longer trusts chapter names, which can be on the wrong scene.
+- **Cleaner sound.** Turning up the volume no longer distorts Bass boost, and playing on after a seek no longer lets out a moment of the old sound.
+- **Damaged audio tracks.** A song with a damaged audio track keeps playing with one that works.
+- **No leftovers.** If Player crashes during a job, the next start deletes its temporary files, including unfinished model downloads.
+- **Readable notices.** Short messages stay on screen long enough to read.
+- **One way to close.** Dialogs now close with an X in the top right corner.
+
+**Plus 7 other fixes.** [See every change](https://github.com/406labs/player/compare/v1.11.0...v1.12.0)
+
 ## 1.11.0 (2026-12-27)
 
 - **SubDL subtitles.** Find subtitles online with SubDL and your own [free API key](https://subdl.com/panel/api). It replaces OpenSubtitles. Subtitles you already downloaded keep working, but Player deletes your saved OpenSubtitles key and sign-in.

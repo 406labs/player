@@ -45,6 +45,8 @@ struct ClipFormat {
     static QByteArray withoutFonts(const QByteArray &srt);
     QList<Mode> modes() const;
     QString validate() const;
+    // The same for its files, which waits for their drive.
+    QString missing() const;
     QStringList outputs() const;
     // Moves lead further back. Returns whether FFmpeg has to check that a keyframe follows it.
     bool extendLead();
@@ -54,6 +56,9 @@ struct ClipFormat {
     // Lists the AAC encoder's options, which show whether it needs steadyQuality.
     static QStringList encoderCheck();
     static bool needsSteadyQuality(const QByteArray &output);
+    // Whether the encoder check printed its whole answer. FFmpeg on Windows sometimes prints it
+    // all and then never ends (#405), so the answer counts even when FFmpeg has to be stopped.
+    static bool answeredEncoderCheck(const QByteArray &output);
     // The FFmpeg runs that make the clip, in order. The sound comes first.
     QList<QStringList> exports(const QDir &stage) const;
     // Publish the whole directory only after all output files have been verified.

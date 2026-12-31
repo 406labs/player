@@ -21,13 +21,14 @@
 namespace {
 const QByteArray digest(64, 'b');
 
+// Works until a test takes the marker away, or cancels.
 int waitForCancellation() {
     QFile marker(qEnvironmentVariable("PLAYER_TEST_WAIT"));
     CHECK(marker.open(QFile::WriteOnly));
     marker.write(QDir::currentPath().toUtf8());
     marker.close();
-    QThread::sleep(beyondPatience); // Fail if the parent never cancels the helper.
-    return 1;
+    for (int i = 0; i < beyondPatience * 100 && marker.exists(); ++i) QThread::msleep(10);
+    return marker.exists(); // Fail if the parent never cancels the helper.
 }
 
 // Writes one line per sound, so that a test can check when each one was heard.
@@ -68,8 +69,10 @@ int simulateHelper() {
     CHECK(pcm.size() >= 31990);
     if (qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST") == "fixture") {
         std::printf("{\"event\":\"progress\",\"pass\":1,\"percent\":20}\n");
+        const bool several = request["several"].toBool();
+        if (several) std::printf("{\"event\":\"part\",\"language\":\"es\",\"percent\":40}\n");
         std::fflush(stdout);
-        if (qEnvironmentVariableIsSet("PLAYER_TEST_WAIT")) return waitForCancellation();
+        if (qEnvironmentVariableIsSet("PLAYER_TEST_WAIT") && waitForCancellation()) return 1;
         if (request["enhanced"].toBool())
             std::printf("{\"event\":\"progress\",\"pass\":2,\"percent\":100}\n");
         QFile result("result.srt");
@@ -77,7 +80,9 @@ int simulateHelper() {
         result.write("1\n00:00:01,000 --> 00:00:03,000\nA generated line.\n\n"
                      "2\n00:00:05,000 --> 00:00:08,000\nAnother line.\n\n");
         result.close();
-        std::printf("{\"event\":\"done\",\"language\":\"en\"}\n");
+        QFile languages("languages.json");
+        CHECK(!several || (languages.open(QFile::WriteOnly) && languages.write("[[5000,8000,\"es\"]]") > 0));
+        std::printf("{\"event\":\"done\",\"language\":\"en\",\"others\":[%s]}\n", several ? "\"es\"" : "");
         return 0;
     }
     if (qEnvironmentVariableIsSet("PLAYER_TEST_SOUNDS")) return transcribeSounds(pcm.readAll());
@@ -89,14 +94,30 @@ int simulateHelper() {
     CHECK(request["digest"] == QString::fromLatin1(digest));
     CHECK(request["language"] == qEnvironmentVariable("PLAYER_TEST_LANGUAGE"));
     std::printf("{\"event\":\"progress\",\"pass\":1,\"percent\":12}\n");
+    const auto parts = qgetenv("PLAYER_TEST_PARTS");
+    // Only someone who doesn't insist on a language gets several.
+    CHECK(request["several"].toBool() == (!parts.isEmpty() || request["language"] == "auto"));
+    if (!parts.isEmpty()) {
+        std::printf("{\"event\":\"checking\",\"percent\":60}\n");
+        std::fflush(stdout);
+        QThread::msleep(100);
+        std::printf("{\"event\":\"part\",\"language\":\"es\",\"percent\":40}\n");
+    }
     std::fflush(stdout);
     if (qEnvironmentVariableIsSet("PLAYER_TEST_WAIT")) return waitForCancellation();
-    if (qEnvironmentVariableIsSet("PLAYER_TEST_EXIT")) return 1;
+    if (qEnvironmentVariable("PLAYER_TEST_EXIT") == "1") return 1;
     QFile srt("result.srt");
     CHECK(srt.open(QFile::WriteOnly));
     srt.write("1\n00:00:00,500 --> 00:00:01,000\nTest.\n\n");
     srt.close();
-    std::printf("{\"event\":\"done\",\"language\":\"ja\"}\n");
+    QFile languages("languages.json");
+    CHECK(parts.isEmpty() || (languages.open(QFile::WriteOnly) && languages.write(parts) == parts.size()));
+    languages.close();
+    if (qEnvironmentVariable("PLAYER_TEST_EXIT") == "late") {
+        std::printf("{\"event\":\"error\",\"reason\":\"write\"}\n");
+        return 1;
+    }
+    std::printf("{\"event\":\"done\",\"language\":\"ja\",\"others\":[\"es\",\"fr\"]}\n");
     return 0;
 }
 }
@@ -105,11 +126,17 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     if (qEnvironmentVariableIsSet("PLAYER_TEST_WHISPER") || qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST") == "fixture")
         return simulateHelper();
+    // Answers come at once here. DriveChecks.inc has the late ones.
+    DriveQuestion::patience = 10000;
     using namespace TranscriptionLanguage;
     CHECK(tag("jpn") == "ja" && tag("en-US") == "en" && tag("chi") == "zh" && tag("spa") == "es");
     CHECK(tag("und").isEmpty() && tag("en/ja").isEmpty());
     CHECK(decide({{"ja", .91f}, {"ja", .84f}, {"ja", .95f}}).certain);
-    CHECK(!decide({{"ja", .91f}, {"en", .81f}}).certain);
+    // Scenes can be in different languages. Player starts with the likeliest one.
+    CHECK(decide({{"ja", .81f}, {"en", .91f}}).certain && decide({{"ja", .81f}, {"en", .91f}}).likely == "en");
+    CHECK(decide({{"en", .99f}, {"ja", .7f}, {"ja", .8f}}).certain && decide({{"en", .99f}, {"ja", .7f}, {"ja", .8f}}).likely == "ja");
+    CHECK(!decide({{"ja", .5f}, {"en", .4f}, {"ko", .59f}}).certain && decide({{"ja", .5f}, {"en", .4f}, {"ko", .59f}}).likely == "ko");
+    CHECK(!decide({}).certain);
     CHECK(!decide({{"ja", .28f}}).certain);
     CHECK(decide({{"es", .91f}}).certain);
     CHECK(positions(60 * 23).first() >= 120 && positions(60 * 23).contains(300) && positions(60 * 23).contains(720));
@@ -155,10 +182,10 @@ int main(int argc, char **argv) {
     CHECK(models.resolve("base").path == weights);
     PlaybackRecord record;
     bool selected = false;
-    auto attach = [&](const GeneratedSubtitle &result, bool select) {
+    auto attach = [&](const GeneratedSubtitle &result, bool select, const auto &done) {
         record.rememberGenerated(result);
         selected = select;
-        return true;
+        done(true);
     };
     LocalTranscription task(models, record, attach, helper, dir.filePath("cache"));
     jobs << &task;
@@ -211,7 +238,9 @@ int main(int argc, char **argv) {
         if (i == 0) task.cancel();
         if (i == 1) task.setSource(video, true, 2, {english});
         if (i == 2) task.clear();
-        CHECK(idle() && !QFileInfo::exists(staged) && successes == 0);
+        CHECK(idle() && successes == 0);
+        // The files go once the helper has ended.
+        CHECK(until([&] { return !QFileInfo::exists(staged); }));
     }
     qunsetenv("PLAYER_TEST_WAIT");
     qputenv("PLAYER_TEST_EXIT", "1");
@@ -270,6 +299,91 @@ int main(int argc, char **argv) {
     CHECK(idle() && successes == 7);
     task.start("base", false, "es");
     CHECK(task.busy() && until(idle) && successes == 7 && !task.error().isEmpty());
+
+    // Several languages in one video.
+    {
+        PlaybackRecord mixed;
+        LocalTranscription listener(models, mixed, [&](const GeneratedSubtitle &result, bool, const auto &done) { mixed.rememberGenerated(result); done(true); },
+                                    helper, dir.filePath("mixed"));
+        jobs << &listener;
+        QStringList steps;
+        double done = -1;
+        bool back = false;
+        QObject::connect(&listener, &LocalTranscription::changed, &app, [&] {
+            if (!listener.status().isEmpty() && !steps.contains(listener.status())) steps << listener.status();
+            if (!listener.busy()) { done = -1; return; }
+            back |= listener.progress() < done;
+            done = listener.progress();
+        });
+        const auto quiet = [&] { return !listener.busy(); };
+        const auto saved = [&] { return QDir(dir.filePath("mixed")).entryList(QDir::Files); };
+        const auto create = [&](const QString &language, bool certain) { listener.start("base", false, language, true, certain); };
+        japanese["lang"] = "jpn";
+        listener.setSource(video, true, 2, {japanese});
+        qunsetenv("PLAYER_TEST_EXIT");
+        qputenv("PLAYER_TEST_LANGUAGE", "ja");
+        qputenv("PLAYER_TEST_PARTS", "[[100,400,\"es\"],[600,800,\"ko\"],[1200,1500,\"es\"],[1,0,\"es\"],[5,9,\"xx\"],7]");
+        // Nothing half finished stays, whether someone cancels or the disk is full.
+        qputenv("PLAYER_TEST_WAIT", marker.toUtf8());
+        create("ja", false);
+        CHECK(until([&] { return listener.status().contains("Spanish") && QFileInfo(marker).size() > 0; }));
+        listener.cancel();
+        CHECK(quiet() && saved().isEmpty() && mixed.generatedSubtitles().isEmpty() && listener.resultPath().isEmpty());
+        CHECK(until([&] { return QFile::remove(marker); }));
+        qunsetenv("PLAYER_TEST_WAIT");
+        qputenv("PLAYER_TEST_EXIT", "late");
+        create("ja", false);
+        CHECK(until(quiet) && listener.error().contains("disk space") && saved().isEmpty() && mixed.generatedSubtitles().isEmpty());
+        qunsetenv("PLAYER_TEST_EXIT");
+        steps.clear();
+        create("ja", false);
+        CHECK(until(quiet) && listener.error().isEmpty() && saved().size() == 1 && !back);
+        CHECK(steps.contains("Checking the languages…") && steps.contains("Transcribing the Spanish parts…"));
+        // A language that's only in a few lines isn't in the name, and neither is one that isn't there at all.
+        CHECK(listener.resultTitle() == "Japanese and Spanish · Transcribed" && listener.resultLanguage() == "ja");
+        const auto entry = mixed.generatedSubtitles().first();
+        CHECK(entry.languages() == QStringList({"ja", "es", "ko"}) && entry.others == QStringList{"es"} && entry.parts.size() == 3);
+        CHECK(entry.parts[1].start == 600 && entry.parts[1].end == 800 && entry.parts[1].language == "ko");
+        listener.saveBeside();
+        CHECK(QFileInfo(listener.resultPath()).fileName() == "video with spaces.Transcribed (3).ja.srt");
+        // Nobody listens again to what was already checked, whatever the label says now.
+        const auto first = listener.resultPath();
+        qputenv("PLAYER_TEST_EXIT", "1");
+        create("ja", false);
+        CHECK(quiet() && listener.resultPath() == first && listener.resultTitle() == "Japanese and Spanish · Transcribed");
+        create("auto", false);
+        CHECK(quiet() && listener.resultPath() == first);
+        create("en", false);
+        CHECK(quiet() && listener.resultPath() == first);
+        // Someone who insists on one language gets that for the whole video, next to the other result.
+        qunsetenv("PLAYER_TEST_EXIT");
+        qunsetenv("PLAYER_TEST_PARTS");
+        create("ja", true);
+        CHECK(listener.busy() && until(quiet) && listener.error().isEmpty() && listener.resultTitle() == "Japanese · Transcribed");
+        CHECK(mixed.generatedSubtitles().size() == 2 && saved().size() == 2);
+        qputenv("PLAYER_TEST_EXIT", "1");
+        create("ja", true);
+        CHECK(quiet() && listener.resultTitle() == "Japanese · Transcribed");
+        create("auto", false);
+        CHECK(quiet() && listener.resultTitle() == "Japanese and Spanish · Transcribed");
+
+        // Before Player looked for other languages, it only remembered which one it heard.
+        mixed = {};
+        qunsetenv("PLAYER_TEST_EXIT");
+        create("ja", true);
+        CHECK(until(quiet) && mixed.generatedSubtitles().size() == 1);
+        auto old = mixed.generatedSubtitles().first();
+        old.detection = QString(64, 'a');
+        mixed.rememberGenerated(old);
+        qputenv("PLAYER_TEST_LANGUAGE", "auto");
+        create("auto", false);
+        CHECK(listener.busy() && until(quiet) && listener.error().isEmpty() && mixed.generatedSubtitles().size() == 1);
+        CHECK(mixed.generatedSubtitles().first().detection != old.detection && mixed.generatedSubtitles().first().parts.isEmpty());
+        qputenv("PLAYER_TEST_EXIT", "1");
+        create("auto", false);
+        CHECK(quiet() && listener.error().isEmpty() && listener.resultTitle() == "Japanese · Transcribed");
+        jobs.removeLast();
+    }
     QFile changed(video);
     CHECK(changed.open(QFile::Append) && changed.write("edit") == 4);
     changed.close();

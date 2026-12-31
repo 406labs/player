@@ -34,4 +34,32 @@ int main() {
     CHECK(updated.jumped(10.04, 30));
     updated.loaded = false;
     CHECK(!updated.inhibitSleep() && !updated.accepts(MediaCommand::Next));
+
+    // In History, Play/Pause can continue the last video. Nothing else has anything to act on.
+    DesktopMediaState history;
+    history.paused = history.video = true;
+    CHECK(!history.playable() && !history.accepts(MediaCommand::Play) && !history.accepts(MediaCommand::Toggle));
+    DesktopMediaState waiting = history;
+    waiting.resumable = true;
+    CHECK(waiting.playable() && !waiting.sameMetadata(history) && !waiting.inhibitSleep());
+    CHECK(waiting.accepts(MediaCommand::Play) && waiting.accepts(MediaCommand::Toggle));
+    for (auto action : {MediaCommand::Pause, MediaCommand::Previous, MediaCommand::Next, MediaCommand::Seek,
+                        MediaCommand::Skip, MediaCommand::Rate}) CHECK(!waiting.accepts(action));
+    CHECK(state.playable());
+    // Two videos can share a title. Opening the one that waits starts a new track as well.
+    waiting.path = "/a/Episode 1.mkv";
+    DesktopMediaState other = waiting, opened = waiting;
+    CHECK(other.sameTrack(waiting) && other.sameMetadata(waiting));
+    other.path = "/b/Episode 1.mkv";
+    CHECK(!other.sameTrack(waiting) && !other.sameMetadata(waiting));
+    opened.loaded = true;
+    opened.resumable = false;
+    CHECK(!opened.sameTrack(waiting));
+    // What the key does once Player is closed is part of it too.
+    other = opened;
+    other.continues = true;
+    CHECK(other.sameTrack(opened) && !other.sameMetadata(opened));
+    opened = other;
+    other.lastVideo = "Episode 1";
+    CHECK(other.sameTrack(opened) && !other.sameMetadata(opened));
 }

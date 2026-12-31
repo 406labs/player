@@ -1,6 +1,5 @@
 #pragma once
-#include "SubtitleCreation.h"
-#include "VideoTracks.h"
+#include "SubtitleWork.h"
 
 // Creates subtitles for several videos, one after the other, without opening them. It has its
 // own set of jobs, so the open video keeps its choices and results.
@@ -39,6 +38,12 @@ public:
         bool needsLanguage = false;
         // The subtitles in the wanted language, once they're ready.
         GeneratedSubtitle result = {};
+        // Someone asked for it in the video itself, so the job goes back there when that opens again.
+        bool opened = false;
+        // Whether it's switched on there.
+        bool switches = true;
+        // What to create after what's being created now.
+        std::optional<Choice> then = {};
     };
     // What happens to a video with its choice: Waiting if subtitles can be made, or why they won't be.
     struct Plan {
@@ -49,15 +54,14 @@ public:
     static bool settled(const SubtitleCreation &creation, const Choice &choice);
     // Sets the job up for the video it shows.
     static Plan plan(SubtitleCreation &creation, const LocalTranscription &transcription, const Choice &choice);
-    // Saves a result with its video.
-    using Keep = std::function<bool(const QString &video, const GeneratedSubtitle &)>;
+    // Saves a result with its video. Saved is the record of the video, for one that isn't open.
+    using Keep = std::function<bool(const QString &video, const GeneratedSubtitle &, const PlaybackRecord &saved)>;
     // The free bytes in a folder, or -1.
     using Space = std::function<qint64(const QString &folder)>;
     struct Setup {
         Keep keep;
         Space space;
-        QString whisper, translator, transcriptions, translations;
-        LocalTranslation::Detector detector;
+        SubtitleWork::Programs programs;
     };
     SubtitleQueue(TranscriptionModels &speech, TranscriptionModels &translators, SubtitleTurn &turn, Setup setup = {});
     ~SubtitleQueue() override;
@@ -65,6 +69,11 @@ public:
     // Approved lists the model files the user agreed to download. A video that's already here
     // starts over with the new choice, except while it's being worked on.
     void add(const QStringList &videos, const Choice &choice, const QStringList &approved = {});
+    // The job of the open video goes on here when someone leaves that video, from where it is. Then the open video's
+    // set has nothing left to do, or only waits.
+    void takeOver(std::unique_ptr<SubtitleWork> &open, const QString &video, const VideoTracks &tracks);
+    // Gives such a job back to its video, which is open again.
+    void giveBack(std::unique_ptr<SubtitleWork> &open, const QString &video, const VideoTracks &tracks);
     // Tries a video again, with its language if that's what was missing.
     Q_INVOKABLE void retry(const QString &video, const QString &language = {});
     // Stops one video. The rest continue.
@@ -78,7 +87,7 @@ public:
     // Puts a copy of the new subtitles next to each video.
     Q_INVOKABLE void saveBeside();
     // Saves a result with a video that isn't open.
-    static bool store(const QString &video, const GeneratedSubtitle &track);
+    static bool store(const QString &video, const GeneratedSubtitle &track, const PlaybackRecord &saved);
 
     const QList<Item> &items() const { return videos; }
     QVariantList rows() const;
@@ -88,9 +97,9 @@ public:
     QVariantMap missing() const { return lacking; }
     // How far the queue is, or how it ended: "3 of 5 · 42%", or "4 ready · 1 didn’t work".
     QString summary() const;
-    QString status() const { return creation.status(); }
+    QString status() const { return set->creation.status(); }
     // The current video's.
-    double progress() const { return creation.overall(); }
+    double progress() const { return set->creation.overall(); }
     // For all the videos that are left.
     QString timeLeft() const;
     // The seconds left, from the current video's time and progress so far, the usual time for one
@@ -103,7 +112,7 @@ public:
     // What someone can answer when Player can't tell a language.
     QVariantList languages() const;
     // The current video's job, for its progress.
-    const SubtitleCreation &work() const { return creation; }
+    const SubtitleCreation &work() const { return set->creation; }
 signals:
     void changed();
     // A video was added or removed, or its state changed.
@@ -113,29 +122,31 @@ private:
     SubtitleTurn &turn;
     const Setup setup;
     PlaybackRecord record;
-    LocalTranscription transcription;
-    LocalTranslation translation;
-    SubtitleCreation creation;
+    std::unique_ptr<SubtitleWork> set;
     QList<Item> videos;
     QStringList approved;
     QString obstacle;
     QVariantMap lacking;
     VideoTracks tracks;
     MediaProcess *probe = nullptr;
+    // About the current video, and the copies to save beside each.
+    DriveQuestion asking;
+    DriveQuestions copying;
     qsizetype current = -1;
     // The current video's job has started, and has reported a result.
     bool running = false, made = false;
     // The subtitles saved last for the current video.
     QString kept;
-    // How long the current video has been worked on, without downloads, and how long the ready ones took.
-    QElapsedTimer clock;
+    // How long the ready ones took, without downloads.
     double spent = 0;
     int timed = 0;
     qsizetype find(const QString &video) const;
     int count(State state) const;
     void update();
-    bool attach(const GeneratedSubtitle &track);
+    void attach(const GeneratedSubtitle &track, const GeneratedSubtitle::Attached &done);
     void show();
+    // Listens to the set, which can be a new one.
+    void follow();
     void next();
     void begin(const VideoTracks &found);
     // Chooses what to make the subtitles from, once the languages are known.

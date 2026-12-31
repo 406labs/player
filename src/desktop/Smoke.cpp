@@ -1,13 +1,18 @@
 #include "Smoke.h"
+#include "DesktopMedia.h"
+#include "DriveStream.h"
 #include "DesktopMenus.h"
 #include "AppIcon.h"
 #include "OnlineSubtitlesChecks.h"
+#include "LineSearch.h"
+#include "OpenSubtitles.h"
 #include "LocalTranscription.h"
 #include "SubtitleBatch.h"
 #include "SubtitleCreation.h"
 #include "MediaExtraction.h"
 #include "ClipExport.h"
 #include "Segments.h"
+#include "StuckProgram.h"
 #include "FinderTracking.h"
 #include <QFile>
 #include "SubtitleSync.h"
@@ -32,6 +37,8 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QProcess>
+#include <QDeadlineTimer>
+#include <QDesktopServices>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QElapsedTimer>
@@ -41,6 +48,7 @@
 #include <QRegularExpression>
 #include <QIcon>
 #include <QJSValue>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QOffscreenSurface>
@@ -56,11 +64,14 @@
 #include <QOpenGLFunctions>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlProperty>
 #include <QQmlPropertyMap>
 #include <QQuickRenderControl>
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
 #include <QQuickItem>
+#include <QSaveFile>
+#include <QScopeGuard>
 #include <QScreen>
 #include <QSemaphore>
 #include <QStyleHints>
@@ -74,6 +85,8 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <mpv/stream_cb.h>
 #include <mutex>
 #include <thread>
 #include "PlaybackSoak.h"
@@ -136,7 +149,9 @@ int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &playe
     step.start(50);
     const int result = loop.exec();
     qInfo() << "Windows Settings" << clicks << "switches," << reopens << "reopens, max gap (ms)" << worst << player.error;
-    if (result) qCritical("FAIL Windows Settings switching during playback");
+    if (result) qCritical() << "FAIL Windows Settings switching during playback, exposed" << window.isExposed() << "opening" << player.opening()
+                            << "file" << !player.path().isEmpty() << "loaded" << player.loaded << "paused" << player.paused
+                            << "position" << player.position << "swaps" << swaps;
     else qInfo("PASS Windows Settings switching during playback");
     return result;
 }
@@ -184,6 +199,13 @@ int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &playe
 }
 #endif
 
+// Adds a subtitle file, and says whether that worked.
+static bool addsSubtitles(Playback &player, const QString &path) {
+    bool added = false;
+    player.addSubtitles(path, [&added](bool done) { added = done; });
+    return added;
+}
+
 // Stand in for an online check while headless runs keep the real updater offline.
 struct SmokeUpdater final : QQmlPropertyMap {
     explicit SmokeUpdater(QObject *updater) : QQmlPropertyMap(this, nullptr) {
@@ -196,6 +218,8 @@ struct SmokeUpdater final : QQmlPropertyMap {
 int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl &control,
              QQuickWindow &window, QQuickItem &root, Playback &player, const QString &output, int soakSeconds, int benchmark) {
     if (!control.initialize()) { qCritical("Cannot initialize the Qt Quick renderer"); return 2; }
+    // A busy computer can take longer than people should wait, and most checks expect a file to open at once.
+    DriveQuestion::patience = 10000;
     // An unmapped window gets no native resize event. Give Qt's popup overlay
     // the same bounds as the rendered scene so it can place and flip menus.
     auto *content = window.contentItem();
@@ -433,6 +457,38 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                        item("menuVisualSync")->isVisible();
             });
         };
+        if (qEnvironmentVariableIsSet("PLAYER_QT_QUIT_TEST")) {
+#include "QuittingChecks.inc"
+            return true;
+        }
+        if (qEnvironmentVariableIsSet("PLAYER_QT_LINES_TEST")) {
+#include "LineSearchChecks.inc"
+            return true;
+        }
+        if (qEnvironmentVariableIsSet("PLAYER_QT_LOOK_UP_TEST")) {
+#include "LookUpChecks.inc"
+            return true;
+        }
+        if (qEnvironmentVariableIsSet("PLAYER_QT_DRIVE_TEST")) {
+#include "DriveChecks.inc"
+            return true;
+        }
+        if (qEnvironmentVariableIsSet("PLAYER_QT_DRIVE_WORK_TEST")) {
+#include "DriveWorkChecks.inc"
+            return true;
+        }
+        if (qEnvironmentVariableIsSet("PLAYER_QT_FIRST_PICTURE_TEST")) {
+#include "FirstPictureChecks.inc"
+            return true;
+        }
+        if (qEnvironmentVariableIsSet("PLAYER_QT_CONTINUE_TEST")) {
+#include "ContinueChecks.inc"
+            return true;
+        }
+        if (qEnvironmentVariableIsSet("PLAYER_QT_PAUSED_END_TEST")) {
+#include "PausedEndChecks.inc"
+            return true;
+        }
         if (qEnvironmentVariableIsSet("PLAYER_QT_TRANSLATION_TEST")) {
 #include "TranslationChecks.inc"
             return true;
@@ -1005,7 +1061,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             player.setSpeed(1);
             QTemporaryDir exports;
             QFile captions(exports.filePath("corrected.srt"));
-            if (!exports.isValid() || !sync->exportTo(captions.fileName(), false) || !captions.open(QIODevice::ReadOnly)) return false;
+            bool saved = false;
+            sync->exportTo(captions.fileName(), false, [&saved](bool done) { saved = done; });
+            if (!exports.isValid() || !saved || !captions.open(QIODevice::ReadOnly)) return false;
             const auto exported = SubtitleTiming::parseSrt(captions.readAll());
             if (!until("standalone SRT preserves both matches and text", [&] {
                 return exported.size() == 3 && std::abs(exported[1].start - firstPoint) < .001
@@ -1653,6 +1711,17 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             if (!until("Escape closes Subtitles and leaves the PiP menu open", [&] {
                 return menu->property("opened").toBool() && !item("menuVisualSync")->isVisible();
             })) return false;
+            // Qt opens a submenu 225 ms after the pointer reaches its row, which must not bring this one back.
+            QElapsedTimer closed;
+            closed.start();
+            bool back = false;
+            if (!until("Subtitles stays closed after Escape", [&] {
+                back = back || item("menuVisualSync")->isVisible() || !menu->property("opened").toBool();
+                return !back && closed.elapsed() > 300;
+            })) return false;
+            pointer(item("menuJump"), .5, QEvent::MouseMove);
+            pointer(item("menuSubtitles"), .5, QEvent::MouseMove);
+            if (!until("the pointer opens Subtitles without a click", [&] { return item("menuVisualSync")->isVisible(); })) return false;
             QMetaObject::invokeMethod(menu, "close");
             if (!until("PiP menu closes and PiP stays", [&] {
                 return !menu->property("visible").toBool() && root.property("compact").toBool();
@@ -2314,6 +2383,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "EmptyHistoryChecks.inc"
 #include "WhatsNewChecks.inc"
 #include "HistoryCardsChecks.inc"
+#include "MediaKeyChecks.inc"
         // A build made from source says so, and only such a build does.
         const QString appName = AppIcon::devBuild() ? "Player Dev" : "Player";
 #ifdef Q_OS_LINUX
@@ -2681,7 +2751,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                      "Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\\move(5,6,7,8,20,40)}Literal \\k10\n");
         styled.close();
         auto *sync = qobject_cast<SubtitleSync *>(qmlContext(&root)->contextProperty("subtitleSync").value<QObject *>());
-        if (!sync || !player.addSubtitles(styled.fileName())) return false;
+        if (!sync || !addsSubtitles(player, styled.fileName())) return false;
         sync->setActive(true);
         player.togglePause();
         player.seek(1.5);
@@ -2706,8 +2776,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         sync->select(1);
         sync->match(true);
         QFile adjusted(directory.filePath("synced.ass"));
-        if (sync->exportTo(styled.fileName(), true) || !sync->exportTo(adjusted.fileName(), true)
-            || !adjusted.open(QIODevice::ReadOnly)) return false;
+        bool replaced = true, saved = false;
+        sync->exportTo(styled.fileName(), true, [&replaced](bool done) { replaced = done; });
+        sync->exportTo(adjusted.fileName(), true, [&saved](bool done) { saved = done; });
+        if (replaced || !saved || !adjusted.open(QIODevice::ReadOnly)) return false;
         const auto data = adjusted.readAll();
         if (!until("standalone ASS scales effect times and preserves coordinates, tags and plain dialogue", [&] {
             return data.contains("0:00:02.00,0:00:03.50") && data.contains("{\\i1\\k15\\fad(150,300)}Styled, text{\\i0}")
@@ -2769,7 +2841,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             };
             if (!differentGlyphs("embedded Chinese glyphs with default font")) return false;
             qualityPrefs->setProperty("subtitleFont", "Courier New");
-            if (!player.addSubtitles(cjk.filePath("Chinese.srt")) ||
+            if (!addsSubtitles(player, cjk.filePath("Chinese.srt")) ||
                 !differentGlyphs("external Chinese SRT with a Latin font")) return false;
             qualityPrefs->resetSubtitleAppearance();
         }
@@ -2837,9 +2909,15 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "AudioSyncChecks.inc"
 #include "CrossfadeChecks.inc"
 #include "SleepTimerChecks.inc"
+#include "SparsePictureChecks.inc"
 #include "OutputChecks.inc"
 #include "UndecodableChecks.inc"
 #include "LoudnessChecks.inc"
+#include "MediaArtworkChecks.inc"
+#include "TrackSwitchChecks.inc"
+#include "EarlyEndChecks.inc"
+#include "OutroEndChecks.inc"
+#include "JumpEndChecks.inc"
         return true;
     };
     VideoSurface::Counters counters;

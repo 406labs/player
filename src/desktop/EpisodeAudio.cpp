@@ -1,12 +1,13 @@
 #include "SegmentSearch.h"
 #include "MediaExtraction.h"
-#include "MediaProcess.h"
 #include <QBuffer>
 #include <QDeadlineTimer>
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
+#include <QSet>
 #include <algorithm>
 #include <cmath>
 #ifdef Q_OS_WIN
@@ -30,29 +31,30 @@ public:
     bool run(const QString &program, const QStringList &args, const std::function<void(const QByteArray &)> &data, QByteArray *errors = nullptr) const {
         constexpr qint64 idle = 60000;
         if (stopped()) return false;
-        MediaProcess process;
-        if (!errors) process.setStandardErrorFile(MediaProcess::nullDevice());
+        auto *process = new MediaProcess;
+        // One that takes its time to end holds up neither the next file nor quitting.
+        const auto leave = qScopeGuard([&process] { MediaExtraction::stop(process); });
+        if (!errors) process->setStandardErrorFile(MediaProcess::nullDevice());
         // The picture and sound of what is playing come first.
 #ifdef Q_OS_WIN
-        process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *a) { a->flags |= BELOW_NORMAL_PRIORITY_CLASS; });
-#endif
-        process.start(program,args);
-        if (!process.waitForStarted(3000)) return false;
-#ifndef Q_OS_WIN
-        setpriority(PRIO_PROCESS,id_t(process.processId()),10);
+        process->setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *a) { a->flags |= BELOW_NORMAL_PRIORITY_CLASS; });
 #endif
         QDeadlineTimer limit(idle);
+        if (!MediaExtraction::startAndBlock(process,program,args,[&] { return stopped() || limit.hasExpired(); }) ||
+            !process->waitForStarted(3000)) return false;
+#ifndef Q_OS_WIN
+        setpriority(PRIO_PROCESS,id_t(process->processId()),10);
+#endif
+        limit.setRemainingTime(idle);
         while (!stopped() && !limit.hasExpired()) {
-            const bool ended = process.waitForFinished(100) || process.state()==QProcess::NotRunning;
-            if (const auto output = process.readAllStandardOutput(); !output.isEmpty()) {
+            const bool ended = process->waitForFinished(100) || process->state()==QProcess::NotRunning;
+            if (const auto output = process->readAllStandardOutput(); !output.isEmpty()) {
                 data(output);
                 limit.setRemainingTime(idle);
             }
-            if (errors) *errors += process.readAllStandardError();
-            if (ended) return !stopped() && process.exitCode()==0 && process.exitStatus()==QProcess::NormalExit;
+            if (errors) *errors += process->readAllStandardError();
+            if (ended) return !stopped() && process->exitCode()==0 && process->exitStatus()==QProcess::NormalExit;
         }
-        process.kill();
-        process.waitForFinished();
         return false;
     }
     QByteArray output(const QString &program, const QStringList &args) const {
@@ -174,33 +176,43 @@ public:
         return viewOf(span,times,frames);
     }
 
-    // Where a segment starts and ends by its picture. Its sound gives both only to within a few seconds.
+    // Where a segment starts and ends by its picture. Its sound gives both only to within a few seconds. room is what the
+    // segments next to it leave. When it was compared before, this only looks once more at an edge that still has the time
+    // from the sound. That reads no other episode.
     struct Exact { Span span; bool compared = false; };
-    std::optional<Exact> exact(const Print &subject, const Search::Found &found, Library &library) const {
+    std::optional<Exact> exact(const Print &subject, const Search::Found &found, Span room, Library &library) const {
         const auto &source = subject.source;
         const auto &place = found.theme->member(source)->places[found.place];
-        // The other episodes with this segment.
-        struct Other { Recording recording; double later; };
+        const bool again = place.compared;
+        constexpr int enough = 3;
+        // The other episodes with this segment. The fingerprints of some may not be saved any longer.
+        struct Other { const Print *print; double later; };
         QList<Other> others;
+        const auto key = [](const Recording &r) {
+            return r.episode.known() ? QString("%1.%2").arg(r.episode.season).arg(r.episode.number) : r.sound();
+        };
+        QSet<QString> missing;
         for (const auto &member : found.theme->members) {
-            if (member.source.sound() == source.sound() || (source.episode.known() && member.source.episode == source.episode)) continue;
             const auto print = std::find_if(library.prints.cbegin(),library.prints.cend(),[&](const Print &p) { return p.source.sameFile(member.source); });
-            if (print == library.prints.cend()) continue;
+            const bool gone = print == library.prints.cend();
+            if (gone ? key(member.source) == key(source) : sameEpisode(*print,subject)) continue;
             for (const auto &p : member.places) {
-                if (qAbs(p.span.first/member.source.duration-found.span.first/source.duration) > samePlace) continue;
+                if (qAbs(p.span.first/member.source.duration-place.span.first/source.duration) > samePlace) continue;
+                if (gone) { missing.insert(key(member.source)); continue; }
                 std::optional<double> later;
                 for (const auto &a : subject.parts)
-                    for (const auto &b : print->parts) if (!later) later = laterBy(a,b,found.span,p.span.first-found.span.first);
-                if (later) others.append({print->source,*later});
+                    for (const auto &b : print->parts) if (!later) later = laterBy(a,b,place.span,p.span.first-place.span.first);
+                if (!later) continue;
+                others.append({&*print,*later});
             }
         }
         std::stable_sort(others.begin(),others.end(),[&](const Other &a, const Other &b) {
-            return distance(a.recording.episode,source.episode) < distance(b.recording.episode,source.episode);
+            return distance(a.print->source.episode,source.episode) < distance(b.print->source.episode,source.episode);
         });
         const auto saved = [&](const Other &other, double edge, bool start) -> std::optional<View> {
             const auto wanted = needed(edge+other.later,start);
-            for (const auto &view : library.views(other.recording))
-                if (view.span.first <= qMax(0.,wanted.first) && view.span.second >= qMin(other.recording.duration,wanted.second)) return view;
+            for (const auto &view : library.views(other.print->source))
+                if (view.span.first <= qMax(0.,wanted.first) && view.span.second >= qMin(other.print->source.duration,wanted.second)) return view;
             return std::nullopt;
         };
         // Only a neighbor that is there, never a path that is only in the saved data.
@@ -210,28 +222,52 @@ public:
                    r.sameFile(Recording::fromFile(r.path,r.track,r.duration));
         };
 
-        Exact result{found.span,true};
+        Exact result{again ? place.exact : found.span,true};
+        const auto open = [&](bool start) {
+            const double edge = start ? found.span.first : found.span.second;
+            return !fileEdge(edge,source.duration) && edge == (start ? result.span.first : result.span.second);
+        };
+        if (again) {
+            // With fewer episodes than there can have been the last time, an edge could get worse. So that waits.
+            // Another copy of the same episode was never compared, so it doesn't count.
+            const auto episodes = [&](const auto &counts) {
+                QList<const Print *> all;
+                for (const auto &other : std::as_const(others))
+                    if (all.size() < enough && counts(other) && std::none_of(all.cbegin(),all.cend(),[&](const Print *p) {
+                            return sameEpisode(*p,*other.print);
+                        })) all.append(other.print);
+                return all.size();
+            };
+            for (const auto &other : std::as_const(others)) missing.remove(key(other.print->source));
+            const auto all = qMin<qsizetype>(enough,episodes([](const Other &) { return true; })+missing.size());
+            for (const bool start : {true,false})
+                if (open(start) && episodes([&](const Other &other) {
+                        return saved(other,start ? found.span.first : found.span.second,start).has_value();
+                    }) < all) return std::nullopt;
         // Nothing more to learn than the last time.
-        if (place.exact.second && std::none_of(others.cbegin(),others.cend(),[&](const Other &other) {
-            return readable(other.recording) || ((fileEdge(found.span.first,source.duration) || saved(other,found.span.first,true)) &&
-                                                 (fileEdge(found.span.second,source.duration) || saved(other,found.span.second,false)));
+        } else if (place.exact.second && std::none_of(others.cbegin(),others.cend(),[&](const Other &other) {
+            return readable(other.print->source) || ((fileEdge(found.span.first,source.duration) || saved(other,found.span.first,true)) &&
+                                                       (fileEdge(found.span.second,source.duration) || saved(other,found.span.second,false)));
         })) return std::nullopt;
         for (const bool start : {true,false}) {
             auto &edge = start ? result.span.first : result.span.second;
+            if (again && !open(start)) continue;
             if (const auto file = fileEdge(edge,source.duration)) { edge = *file; continue; }
             const auto mine = look(source,edge);
             if (!mine) return std::nullopt;
             library.save(source,mine->brief());
             QList<Reference> references;
-            constexpr int enough = 3;
+            QList<const Print *> compared;
             int read = 0;
             bool any = false;
             for (const auto &other : std::as_const(others)) {
                 if (references.size() == enough || stopped()) break;
+                // Another copy of the same episode, such as a dub, shows nothing new.
+                if (std::any_of(compared.cbegin(),compared.cend(),[&](const Print *p) { return sameEpisode(*p,*other.print); })) continue;
                 auto view = saved(other,edge,start);
-                if (!view && read < enough && readable(other.recording)) {
+                if (!view && !again && read < enough && readable(other.print->source)) {
                     ++read;
-                    auto recording = other.recording;
+                    auto recording = other.print->source;
                     recording.start = startOf(recording.path);
                     if (const auto whole = look(recording,edge+other.later)) {
                         view = whole->brief();
@@ -240,13 +276,19 @@ public:
                 }
                 if (!view) continue;
                 any = true;
-                if (auto reference = linedUp(*mine,*view,edge,start,other.later)) references.append(*reference);
+                if (auto reference = linedUp(*mine,*view,edge,start,other.later)) {
+                    reference->duration = other.print->source.duration;
+                    references.append(*reference);
+                    compared.append(other.print);
+                }
             }
             result.compared &= any;
-            edge = exactEdge(*mine,edge,start,references).value_or(edge);
+            // The others couldn't decide the last time. Its own picture alone says no more now.
+            if (again && references.isEmpty()) continue;
+            edge = exactEdge(*mine,edge,start,references,room,source.duration).value_or(edge);
         }
         if (stopped()) return std::nullopt;
-        if (length(result.span) <= 0) result.span = found.span;
+        if (length(result.span) <= 0) result.span = again ? place.exact : found.span;
         return result;
     }
 private:
@@ -256,13 +298,31 @@ private:
     QDeadlineTimer deadline{300000};
 };
 
+// What the segments next to one leave it. They come in order.
+static Span roomFor(const QList<Search::Found> &segments, int which) {
+    QList<Span> spans;
+    for (const auto &found : segments) spans.append(found.span);
+    return roomFor(spans,which);
+}
+// Where a segment starts and ends by its picture. Another segment can be found later where this one had grown to, or an
+// earlier start of this one than when it was compared. Then that edge is the one by the sound again.
+static Span fitted(Span exact, Span sound, Span room) {
+    if (!exact.second) return exact;
+    if (exact.first < qMin(room.first,sound.first-early) || exact.first > sound.first+late) exact.first = sound.first;
+    if (exact.second > qMax(room.second,sound.second+late)) exact.second = sound.second;
+    return exact;
+}
+
 static QList<Segment> describe(const Search &search, const Recording &source) {
     QList<Segment> segments;
-    for (const auto &found : search.segments(true)) {
-        const auto &exact = found.theme->member(source)->places[found.place].exact;
+    const auto all = search.segments(true);
+    for (int i = 0; i < all.size(); ++i) {
+        const auto &found = all[i];
+        const auto exact = fitted(found.theme->member(source)->places[found.place].exact,found.span,roomFor(all,i));
         // The edges of the file are known without the picture, so an intro at its start is exact at once.
         const auto start = fileEdge(found.span.first,source.duration), end = fileEdge(found.span.second,source.duration);
-        const auto span = exact.second ? exact : Span{start.value_or(found.span.first),end.value_or(found.span.second)};
+        const auto known = exact.second ? exact : found.span;
+        const Span span{start.value_or(known.first),end.value_or(known.second)};
         segments.append({span,kindOf(found.span,source.duration),start || span.first!=found.span.first,end || span.second!=found.span.second});
     }
     separate(segments);
@@ -371,21 +431,33 @@ QList<Segment> analyze(const QString &path, Track track, double duration, const 
     library.save(subject);
     report(true);
 
-    // The picture is compared once. Without the other episodes, that waits until they are there.
-    for (const auto &found : search.segments(true)) {
+    // The picture is compared once, and once more after a change of the rules. Without the other episodes, that waits until
+    // they are there. New segments come first, because the saved ones have good times already.
+    const auto segments = search.segments(true);
+    for (const bool again : {false,true}) for (int i = 0; i < segments.size(); ++i) {
+        const auto &found = segments[i];
         auto &place = found.theme->members[found.theme->member(source)-found.theme->members.constData()].places[found.place];
         if (stopped()) break;
-        if (place.compared) continue;
-        const auto exact = analysis.exact(subject,found,library);
+        const auto room = roomFor(segments,i);
+        if (const auto exact = fitted(place.exact,found.span,room); exact != place.exact) {
+            place.exact = exact;
+            place.compared = false;
+        }
+        if (place.compared != again) continue;
+        if (again && (place.rules >= edgeRules || (place.exact.first != found.span.first && place.exact.second != found.span.second))) continue;
+        const auto exact = analysis.exact(subject,found,room,library);
         if (!exact) continue;
         place.exact = exact->span;
         place.compared = exact->compared;
+        place.rules = edgeRules;
         library.save(*found.theme);
         report(false);
     }
     // A slow drive can use up the time. What the unread episodes could still change waits for the next try.
     const auto result = describeNow(search);
-    return generation.load()==request && source.sameFile(Recording::fromFile(path,track,duration)) ? result : QList<Segment>{};
+    // Nothing of it fits another file in its place. A deleted one or one on an unplugged drive can still be playing.
+    const auto now = Recording::fromFile(path,track,duration);
+    return generation.load()==request && (now.path.isEmpty() || source.sameFile(now)) ? result : QList<Segment>{};
 }
 
 void prepare(const QString &path, Track like, const QStringList &files, const QString &cache,
