@@ -1271,6 +1271,8 @@ std::optional<double> Playback::readTime() {
 double Playback::exactPosition() {
     const auto time = readTime();
     if (!time) return position;
+    // It can be ahead of what mpv has reported. A loop that starts here has to survive a jump that finds nothing.
+    reached = *time;
     if (pausing && !completed) {
         reach(*time);
         pausing = false;
