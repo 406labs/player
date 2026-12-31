@@ -19,9 +19,11 @@ public:
     using Done = std::function<void(bool ok, const QList<float> &decibels)>;
     static SpeechEnergy &shared();
     // Calls `done` later on the receiver's thread with the frames, or false when too little of the track
-    // could be read. Returns 0, and never calls `done`, when the track isn't local.
+    // could be read. Returns 0, and never calls `done`, when the track has no file.
     quint64 listen(const QString &media, const QVariantMap &track, double startTime, QObject *receiver, Done done);
     void cancel(quint64 ticket);
+    // Drops the last result, for a file that closes: one opened again at the same path may have other sound.
+    void forget();
     // FFmpeg processes started, for the tests.
     int passes() const { return started; }
     explicit SpeechEnergy(QObject *parent = nullptr) : QObject(parent) {}

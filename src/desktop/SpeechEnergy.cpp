@@ -2,8 +2,6 @@
 #include "DriftDetect.h"
 #include "MediaExtraction.h"
 #include <QCoreApplication>
-#include <QDateTime>
-#include <QFileInfo>
 #include <QTimer>
 
 SpeechEnergy &SpeechEnergy::shared() {
@@ -13,7 +11,10 @@ SpeechEnergy &SpeechEnergy::shared() {
 }
 
 SpeechEnergy::~SpeechEnergy() {
-    for (auto &pass : running) MediaExtraction::stop(pass.process);
+    // It goes with the application, which has no instance left to hand the programs to. They are its children then,
+    // and are killed as they go.
+    if (QCoreApplication::instance())
+        for (auto &pass : running) MediaExtraction::stop(pass.process);
 }
 
 void SpeechEnergy::deliver(const Waiter &waiter, bool ok, const QList<float> &decibels) {
@@ -27,10 +28,8 @@ quint64 SpeechEnergy::listen(const QString &media, const QVariantMap &track, dou
     const auto args = input(media, track, true);
     if (args.isEmpty()) return 0;
     const auto at = origin(track, startTime);
-    // A file replaced at the same path has other sound, so its size and time are part of the key.
-    const QFileInfo source(args.at(1));
-    const QString key = args.join('\n') + '\n' + (at ? QString::number(*at, 'f', 6) : QStringLiteral("-")) + '\n' +
-        QString::number(source.size()) + '\n' + QString::number(source.lastModified().toMSecsSinceEpoch());
+    // The file isn't looked at here, as its drive may not answer. forget() drops the result once it closes.
+    const QString key = args.join('\n') + '\n' + (at ? QString::number(*at, 'f', 6) : QStringLiteral("-"));
     const quint64 ticket = ++tickets;
     const Waiter waiter{receiver, std::move(done)};
     if (key == lastKey) {
@@ -81,6 +80,11 @@ void SpeechEnergy::finish(const QString &key, bool ok) {
         last = decibels;
     }
     for (const auto &waiter : std::as_const(pass.waiters)) deliver(waiter, ok, decibels);
+}
+
+void SpeechEnergy::forget() {
+    lastKey.clear();
+    last.clear();
 }
 
 void SpeechEnergy::cancel(quint64 ticket) {

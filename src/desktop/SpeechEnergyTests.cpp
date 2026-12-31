@@ -61,8 +61,9 @@ int main(int argc, char **argv) {
     CHECK(!cached);
     CHECK(wait([&] { return cached; }) && speech.passes() == 1);
 
-    // A file replaced at the same path is read again.
+    // A file replaced at the same path is read again once it has closed.
     CHECK(wave(first, 500, 160));
+    speech.forget();
     bool fresh = false;
     CHECK(speech.listen(first, track(first), 0, &receiver, [&](bool ok, const QList<float> &frames) { fresh = ok && frames.size() > a.size(); }));
     CHECK(wait([&] { return fresh; }) && speech.passes() == 2);
@@ -85,7 +86,14 @@ int main(int argc, char **argv) {
     while (pause.elapsed() < 3000) QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
     CHECK(!answered && speech.passes() == 4);
 
-    // A track that isn't a local file isn't read.
-    CHECK(!speech.listen(dir.filePath("missing.wav"), track(dir.filePath("missing.wav")), 0, &receiver, [](bool, const QList<float> &) {}));
+    // A missing file answers that too little could be read.
+    bool missing = false, missingOk = true;
+    CHECK(speech.listen(dir.filePath("missing.wav"), track(dir.filePath("missing.wav")), 0, &receiver, [&](bool ok, const QList<float> &) {
+        missing = true;
+        missingOk = ok;
+    }));
+    CHECK(wait([&] { return missing; }) && !missingOk);
+    // A track that isn't in a file isn't read.
+    CHECK(!speech.listen({}, {}, 0, &receiver, [](bool, const QList<float> &) {}));
     return 0;
 }
