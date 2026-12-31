@@ -804,8 +804,8 @@ Rectangle {
                     Action {
                         objectName: "locateFolder"
                         visible: !!card.group.place
-                        // Waiting for a drive is the usual case. Finding a moved folder is the only way back.
-                        primary: card.group.place === "missing"; glyph: "folder"
+                        // Outlined on every card, also where it's the only way back. The filled button is the one that plays.
+                        glyph: "folder"
                         width: Math.min(implicitWidth, body.width - seeFiles.width - parent.spacing)
                         text: qsTr("Locate Folder…")
                         hint: qsTr("Choose where this folder is now")

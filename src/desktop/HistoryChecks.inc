@@ -318,6 +318,13 @@
                     && locate && locate->isVisible() && !locate->property("primary").toBool()
                     && resume && !resume->isVisible() && still && still->isVisible();
             })) return false;
+            const auto locateLook = [&] {
+                auto *locate = cardChild("locateFolder");
+                auto *box = locate ? locate->property("background").value<QQuickItem *>() : nullptr;
+                return box ? QVariantList{locate->size(), locate->property("foreground"), box->property("color"),
+                                          QQmlProperty::read(box, "border.color")} : QVariantList{};
+            };
+            const auto unpluggedLook = locateLook();
             if (!output.isEmpty()) capture().save(output + ".history-unplugged.png");
             {
                 std::unique_ptr<QQuickImageResponse> response;
@@ -416,9 +423,9 @@
             const auto renamed = again + "/Show/S3";
             if (!QDir().rename(again + "/Show/Season 3", renamed)) return false;
             history.refresh();
-            if (!until("a moved folder offers Locate Folder", [&] {
+            if (!until("a moved folder offers the same Locate Folder button as an unplugged drive", [&] {
                 auto *locate = cardChild("locateFolder");
-                return onlyCard()["place"] == "missing" && locate && locate->isVisible() && locate->property("primary").toBool();
+                return onlyCard()["place"] == "missing" && locate && locate->isVisible() && locateLook() == unpluggedLook;
             })) return false;
             if (!output.isEmpty()) capture().save(output + ".history-moved.png");
             // A file the chosen folder doesn't hold keeps its own card.
