@@ -290,7 +290,7 @@ Counted counted() {
 }
 #endif
 
-// Reads files in full and notes how. On Windows it only counts, and on other systems DriveReads.c notes every read.
+// Reads files in full and notes how. On Windows it only counts, a few times, and on other systems DriveReads.c notes every read.
 int notes(bool own, const QStringList &files) {
     const auto path = qEnvironmentVariable("PLAYER_READS_NOTES");
     const auto note = [&](const QString &line) {
@@ -298,7 +298,12 @@ int notes(bool own, const QStringList &files) {
         if (!file.open(QFile::Append) || file.write(line.toUtf8() + '\n') < 0) qFatal("Can't write the notes");
     };
     const Mpv mpv(own, {{"demuxer-max-bytes", "400MiB"}, {"demuxer-readahead-secs", "1000"}, {"cache", "yes"}, {"cache-secs", "1000"}, {"pause", "yes"}});
-    for (const auto &file : files) {
+#ifdef Q_OS_WIN
+    const auto all = files + files + files;
+#else
+    const auto &all = files;
+#endif
+    for (const auto &file : all) {
         note("FILE " + QFileInfo(file).fileName());
 #ifdef Q_OS_WIN
         const auto before = counted();
@@ -356,11 +361,15 @@ int reads(const QString &base, const QString &watch) {
     for (const auto &path : files) {
         const auto name = QFileInfo(path).fileName();
 #ifdef Q_OS_WIN
-        // The process reads a few other things too, such as fonts.
-        const auto numbers = [](const QStringList &lines) { return lines.value(0).split(' '); };
-        const double reads = numbers(own[name]).value(1).toDouble() / numbers(today[name]).value(1).toDouble();
-        const double bytes = numbers(own[name]).value(2).toDouble() / numbers(today[name]).value(2).toDouble();
-        const bool same = std::abs(reads - 1) < .1 && std::abs(bytes - 1) < .02;
+        // Other parts of the process can read something meanwhile, but hardly every time.
+        const auto fewest = [](const QStringList &lines, int column) {
+            double least = 1e18;
+            for (const auto &line : lines) least = qMin(least, line.split(' ').value(column).toDouble());
+            return least;
+        };
+        const double reads[]{fewest(today[name], 1), fewest(own[name], 1)}, bytes[]{fewest(today[name], 2), fewest(own[name], 2)};
+        const bool same = std::abs(reads[1] - reads[0]) <= 3 + reads[0] * .1 && std::abs(bytes[1] - bytes[0]) <= 20000 + bytes[0] * .02;
+        qInfo("%.0f and %.0f reads, %.0f and %.0f bytes", reads[0], reads[1], bytes[0], bytes[1]);
 #else
         const auto places = [](const QStringList &lines) { return lines.filter(QRegularExpression("^READ ")); };
         const bool same = !places(today[name]).isEmpty() && places(today[name]) == places(own[name]);

@@ -53,7 +53,7 @@ public:
     ~DriveFile() { if (handle != INVALID_HANDLE_VALUE) CloseHandle(handle); }
     bool open(const std::string &path) {
         // Others can write to, rename and delete the file meanwhile.
-        handle = CreateFileW(QString::fromUtf8(path.c_str()).toStdWString().c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        handle = CreateFileW(QDir::toNativeSeparators(QString::fromUtf8(path.c_str())).toStdWString().c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                              nullptr, OPEN_EXISTING, SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
         return handle != INVALID_HANDLE_VALUE && GetFileType(handle) == FILE_TYPE_DISK;
     }
@@ -386,6 +386,10 @@ void DriveStream::answerHooks(mpv_handle *client) {
                 main.reset();
             }
             if (step == "on_load" && !name.empty() && !isAddress(name)) {
+#ifdef Q_OS_WIN
+                // In an address, mpv and FFmpeg only find the folder with these.
+                std::replace(name.begin(), name.end(), '\\', '/');
+#endif
                 // mpv still knows the file by its real name, with this only for opening it.
                 mpv_set_property_string(client, "stream-open-filename", (filePrefix + name).c_str());
                 mpv_set_property_string(client, "file-local-options/ordered-chapters-files", (folderPrefix + name).c_str());

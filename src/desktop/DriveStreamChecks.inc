@@ -5,7 +5,7 @@
                 static std::atomic_int waiting = 0;
                 player.showHistory();
                 DriveStream::asking = [](const std::string &path) {
-                    if (path.find("/Show S01E01.mkv") == std::string::npos) return;
+                    if (path.find("Show S01E01.mkv") == std::string::npos) return;
                     ++waiting;
                     while (stopped) QThread::msleep(2);
                     --waiting;
