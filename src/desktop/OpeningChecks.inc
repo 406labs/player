@@ -52,14 +52,19 @@
                 std::uint64_t held = 0;
                 since.start();
                 player.open(episode(1));
-                if (!until("the card shows until mpv has opened the file", [&] {
+                if (!until("the card shows while mpv opens the file", [&] {
                     for (const auto *event = mpv_wait_event(holder.get(), 0); event->event_id != MPV_EVENT_NONE; event = mpv_wait_event(holder.get(), 0))
                         if (event->event_id == MPV_EVENT_HOOK) held = static_cast<mpv_event_hook *>(event->data)->id;
                     return held && shown(card, episode(1)) && player.path() == episode(1) && !player.loaded;
                 })) return false;
+                // mpv then still has to read the first picture.
+                bool stays = false;
+                QObject ready;
+                QObject::connect(&player, &Playback::mediaReady, &ready, [&] { stays = shown(card, episode(1)); });
                 mpv_hook_continue(holder.get(), held);
                 holder.reset();
-                if (!until("the card goes once mpv has opened the file", [&] { return playing(episode(1)) && gone(); })) return false;
+                if (!until("the card goes once the file plays", [&] { return playing(episode(1)) && gone(); })) return false;
+                if (!stays) { qCritical("FAIL the card stays until the file's first picture"); return false; }
 
                 player.showHistory();
                 silent = true;
