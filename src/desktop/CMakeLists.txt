@@ -188,6 +188,9 @@ if(BUILD_TESTING)
         target_link_libraries(drive-reads PRIVATE ${CMAKE_DL_LIBS})
         add_test(NAME drive-stream-reads COMMAND drive-stream-tests reads "$<TARGET_FILE:drive-reads>")
     endif()
+    add_executable(mpv-calls-tests MpvCallsTests.cpp)
+    target_link_libraries(mpv-calls-tests PRIVATE Qt6::Core)
+    add_test(NAME mpv-calls COMMAND mpv-calls-tests "${CMAKE_CURRENT_SOURCE_DIR}")
     add_executable(quitting-tests QuittingTests.cpp Quitting.h)
     target_link_libraries(quitting-tests PRIVATE Qt6::Core media-process)
     add_test(NAME quitting COMMAND quitting-tests)
@@ -299,7 +302,7 @@ if(BUILD_TESTING)
     add_test(NAME menu-bar COMMAND menu-bar-tests)
     set_tests_properties(menu-bar PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
-add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h MediaFile.cpp MediaFile.h DriveQuestion.h DriveStream.cpp DriveStream.h DelayedSettings.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
+add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h MpvCalls.h MediaFile.cpp MediaFile.h DriveQuestion.h DriveStream.cpp DriveStream.h DelayedSettings.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h Quitting.h
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h AudioDecoder.cpp AudioDecoder.h

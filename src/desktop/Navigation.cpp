@@ -1,5 +1,6 @@
 #include "Navigation.h"
 #include "Playback.h"
+#include "MpvCalls.h"
 #include <QRegularExpression>
 #include <QTextBoundaryFinder>
 #include <algorithm>
@@ -46,7 +47,7 @@ Navigation::Navigation(Playback &p) : QObject(&p), player(p) {
 void Navigation::load() {
     chapters.clear();
     mpv_node node{};
-    if (mpv_get_property(player.handle(), "chapter-list", MPV_FORMAT_NODE, &node) >= 0) {
+    if (mpvGet(player.handle(), "chapter-list", MPV_FORMAT_NODE, &node) >= 0) {
         if (node.format == MPV_FORMAT_NODE_ARRAY) for (int i = 0; i < node.u.list->num; ++i) {
             const auto &item = node.u.list->values[i];
             if (item.format != MPV_FORMAT_NODE_MAP) continue;
@@ -149,7 +150,7 @@ double Navigation::current() const {
 QString Navigation::automaticLabel(double time) const {
     // mpv exposes the active cue only. Don't attach the playhead's text to another time.
     if (std::abs(current() - time) < tolerance) {
-        char *cue = mpv_get_property_string(player.handle(), "sub-text");
+        char *cue = mpvGetString(player.handle(), "sub-text");
         const auto line = clean(QString::fromUtf8(cue));
         mpv_free(cue);
         if (!line.isEmpty()) return line;

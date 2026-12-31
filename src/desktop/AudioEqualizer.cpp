@@ -1,7 +1,7 @@
 #include "AudioEqualizer.h"
+#include "MpvCalls.h"
 #include <QtMinMax>
 #include <cmath>
-#include <mpv/client.h>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -95,7 +95,7 @@ AudioEqualizer::Sound AudioEqualizer::preset(const QString &name) {
 }
 
 QByteArray AudioEqualizer::property(const char *name) const {
-    char *value = mpv_get_property_string(mpv, name);
+    char *value = mpvGetString(mpv, name);
     const QByteArray text(value);
     mpv_free(value);
     return text;
@@ -109,7 +109,7 @@ double AudioEqualizer::ceiling() const {
 
 bool AudioEqualizer::send(const char *filter, const char *option, const QByteArray &value) {
     const char *args[] = {"af-command", "equalizer", option, value.constData(), filter, nullptr};
-    return mpv_command(mpv, args) >= 0;
+    return mpvCommand(mpv, args) >= 0;
 }
 
 bool AudioEqualizer::write(const Sound &start) {
@@ -141,7 +141,7 @@ bool AudioEqualizer::write(const Sound &start) {
              // Tells settle() that sound has come through.
              ",ametadata=mode=add:key=playing:value=1]";
     const char *args[] = {"af", "add", chain.constData(), nullptr};
-    if (mpv_command(mpv, args) < 0) return false;
+    if (mpvCommand(mpv, args) < 0) return false;
     written = applied = start;
     pending = !(start == sound);
     writtenMix = mix;
@@ -294,7 +294,7 @@ void AudioEqualizer::commit() {
         return;
     }
     const char *args[] = {"af", "remove", "@equalizer", nullptr};
-    installed = mpv_command(mpv, args) < 0;
+    installed = mpvCommand(mpv, args) < 0;
 }
 
 void AudioEqualizer::outputChanged() {

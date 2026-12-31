@@ -5,6 +5,7 @@
 #include "History.h"
 #include "MediaExtraction.h"
 #include "MediaTypes.h"
+#include "MpvCalls.h"
 #include "TVmaze.h"
 #include "Navigation.h"
 #include "TrackPreferences.h"
@@ -51,7 +52,7 @@ static const QSet<QString> &decoders(mpv_handle *mpv) {
     static const auto codecs = [mpv] {
         QSet<QString> names;
         mpv_node list{};
-        if (mpv_get_property(mpv, "decoder-list", MPV_FORMAT_NODE, &list) < 0) return names;
+        if (mpvGet(mpv, "decoder-list", MPV_FORMAT_NODE, &list) < 0) return names;
         for (int i = 0; list.format == MPV_FORMAT_NODE_ARRAY && i < list.u.list->num; ++i) {
             const auto &decoder = list.u.list->values[i];
             for (int j = 0; decoder.format == MPV_FORMAT_NODE_MAP && j < decoder.u.list->num; ++j)
@@ -299,7 +300,7 @@ void Playback::saveScreenshot(const QString &folder, bool withSubtitles) {
     }, [=](bool usable) {
         // Let mpv capture the current frame and number repeated shots without overwriting.
         const char *args[] = {"screenshot", withSubtitles ? "subtitles" : "video", nullptr};
-        if (!usable || mpv_set_property_string(handle(), "screenshot-dir", folder.toUtf8().constData()) < 0 ||
+        if (!usable || mpvSetString(handle(), "screenshot-dir", folder.toUtf8().constData()) < 0 ||
             mpv_command_async(handle(), screenshotReply, args) < 0)
             fail(tr("Couldn’t save the screenshot. Check the folder in Settings → Video."));
     });
@@ -349,7 +350,7 @@ static bool addTrack(const std::shared_ptr<mpv_handle> &client, const DriveQuest
     std::vector<const char *> args;
     for (const auto &word : std::as_const(words)) args.push_back(word.constData());
     args.push_back(nullptr);
-    return client && wanted && mpv_command(client.get(), args.data()) >= 0;
+    return client && wanted && mpvCommand(client.get(), args.data()) >= 0;
 }
 std::shared_ptr<mpv_handle> Playback::newClient() const { return {mpv_create_client(handle(), nullptr), mpv_destroy}; }
 void Playback::addSubtitles(const QString &path, const std::function<void(bool)> &added) {
@@ -370,7 +371,7 @@ void Playback::addSubtitles(const QString &path, const std::function<void(bool)>
     }, [=](const Found &found) {
         if (found.path.isEmpty()) return refuse(tr("Cannot read %1").arg(path));
         if (!found.loaded) return refuse(tr("Cannot load subtitles from %1").arg(path));
-        mpv_set_property_string(handle(), "sub-visibility", "yes");
+        mpvSetString(handle(), "sub-visibility", "yes");
         refreshTracks();
         emit subtitleChosen();
         if (!record.externalSubtitles.contains(found.path)) record.externalSubtitles.append(found.path);
@@ -418,13 +419,13 @@ void Playback::setSpeed(double value) {
     const int steps = qRound(qBound(minimumSpeed, value, maximumSpeed) * 1000);
     if (steps != speedSteps) {
         double rate = steps / 1000.;
-        if (mpv_set_property(handle(), "speed", MPV_FORMAT_DOUBLE, &rate) < 0) {
+        if (mpvSet(handle(), "speed", MPV_FORMAT_DOUBLE, &rate) < 0) {
             fail(tr("Could not change playback speed."));
             return;
         }
         // Keep the outgoing and preloaded tracks in step through a crossfade.
         for (const auto &deck : decks)
-            if (deck.get() != active) mpv_set_property(deck->client.get(), "speed", MPV_FORMAT_DOUBLE, &rate);
+            if (deck.get() != active) mpvSet(deck->client.get(), "speed", MPV_FORMAT_DOUBLE, &rate);
         speedSteps = steps;
         emit speedChanged();
     }
@@ -463,12 +464,12 @@ bool Playback::applyAspect(int index) {
     // Let mpv fit the picture before it draws subtitles. File-local options
     // automatically expire on replacement, including autoplay and audio files.
     const auto value = index ? aspectRatios[index].toLatin1() : QByteArray("no");
-    const int result = mpv_set_property_string(handle(), "file-local-options/video-aspect-override", value.constData());
+    const int result = mpvSetString(handle(), "file-local-options/video-aspect-override", value.constData());
     if (result < 0) { fail(mpv_error_string(result)); return false; }
     // ASS normally inherits the video's pixel aspect. Keep glyphs square
     // during a correction, then restore the file's authored behavior.
-    if (mpv_set_property_string(handle(), "file-local-options/sub-ass-video-aspect-override", index ? "1" : "no") < 0)
-        mpv_set_property_string(handle(), "file-local-options/sub-ass-use-video-data", index ? "none" : "all");
+    if (mpvSetString(handle(), "file-local-options/sub-ass-video-aspect-override", index ? "1" : "no") < 0)
+        mpvSetString(handle(), "file-local-options/sub-ass-use-video-data", index ? "none" : "all");
     aspectIndex = index;
     return true;
 }
@@ -562,7 +563,7 @@ bool Playback::selectTrack(bool audio, int id) {
         reopenOutput(*active);
     }
     if (switchTrack(audio ? "aid" : "sid", id) < 0) return false;
-    if (!audio && id) mpv_set_property_string(handle(), "sub-visibility", "yes");
+    if (!audio && id) mpvSetString(handle(), "sub-visibility", "yes");
     refreshTracks();
     // mpv opened the decoder before it returned, and deselected the track if that failed.
     if (!audio || !id || selectedTrack(audioTracks) == id) return true;
@@ -574,11 +575,11 @@ bool Playback::selectTrack(bool audio, int id) {
 int Playback::switchTrack(const char *property, int id) {
     // A seek can follow before mpv reports the change.
     active->tracksSwitched = true;
-    return mpv_set_property_string(handle(), property, id ? QByteArray::number(id).constData() : "no");
+    return mpvSetString(handle(), property, id ? QByteArray::number(id).constData() : "no");
 }
 bool Playback::showsPicture() const {
     int64_t id = 0;
-    return mpv_get_property(handle(), "current-tracks/video/id", MPV_FORMAT_INT64, &id) >= 0;
+    return mpvGet(handle(), "current-tracks/video/id", MPV_FORMAT_INT64, &id) >= 0;
 }
 bool Playback::decoderStarts(int id) const {
     for (const auto &entry : audioTracks) {
@@ -622,7 +623,7 @@ bool Playback::showGenerated(const GeneratedSubtitle &track, const GeneratedSubt
     const int oldId = old.path != track.path ? externalTrack(old.path) : -1;
     const bool replacing = oldId > 0 && subtitleKey == PlaybackStore::trackKey(false, 0, -1, {}, {}, {}, old.path);
     int visible = 1;
-    mpv_get_property(handle(), "sub-visibility", MPV_FORMAT_FLAG, &visible);
+    mpvGet(handle(), "sub-visibility", MPV_FORMAT_FLAG, &visible);
     refreshTracks();
     const int id = externalTrack(track.path);
     if (id < 0 || ((select || replacing) && switchTrack("sid", id) < 0)) return false;
@@ -632,9 +633,9 @@ bool Playback::showGenerated(const GeneratedSubtitle &track, const GeneratedSubt
     if (oldId > 0 && oldId != id) {
         const auto value = QByteArray::number(oldId);
         const char *args[] = {"sub-remove", value.constData(), nullptr};
-        mpv_command(handle(), args);
+        mpvCommand(handle(), args);
     }
-    if (select) mpv_set_property_string(handle(), "sub-visibility", "yes");
+    if (select) mpvSetString(handle(), "sub-visibility", "yes");
     refreshTracks();
     record.subtitleKey = !select && (!visible || subtitleKey.isEmpty()) ? QStringLiteral("off") : subtitleKey;
     save();
@@ -720,10 +721,10 @@ void Playback::chooseTracks() {
 void Playback::applyTiming(bool audio, const QString &key) {
     double &delay = audio ? audioDelay : subtitleDelay;
     delay = key.isEmpty() ? 0 : record.delay(audio, key);
-    mpv_set_property(handle(), audio ? "audio-delay" : "sub-delay", MPV_FORMAT_DOUBLE, &delay);
+    mpvSet(handle(), audio ? "audio-delay" : "sub-delay", MPV_FORMAT_DOUBLE, &delay);
     if (!audio) {
         double rate = key.isEmpty() ? 1 : record.subtitleRate(key);
-        mpv_set_property(handle(), "sub-speed", MPV_FORMAT_DOUBLE, &rate);
+        mpvSet(handle(), "sub-speed", MPV_FORMAT_DOUBLE, &rate);
         emit subtitleTimingChanged();
     }
     emit changed();
@@ -731,7 +732,7 @@ void Playback::applyTiming(bool audio, const QString &key) {
 void Playback::refreshTracks() {
     // A queued notification may describe a previous selection. Read the current list.
     mpv_node tracks{};
-    if (mpv_get_property(handle(), "track-list", MPV_FORMAT_NODE, &tracks) < 0) return;
+    if (mpvGet(handle(), "track-list", MPV_FORMAT_NODE, &tracks) < 0) return;
     readTracks(tracks);
     mpv_free_node_contents(&tracks);
 }
@@ -1017,12 +1018,12 @@ void Playback::stepFrame(bool back) {
     // on every backstep. Keep mpv's exact previous-frame operation, but use
     // the software decoder for this paused inspection session.
     if (savedDecoder.isEmpty()) {
-        char *active = mpv_get_property_string(handle(), "hwdec-current");
+        char *active = mpvGetString(handle(), "hwdec-current");
         const bool videoToolbox = active && QByteArray(active).startsWith("videotoolbox");
         mpv_free(active);
         if (videoToolbox) {
-            char *mode = mpv_get_property_string(handle(), "hwdec");
-            if (mode && *mode && mpv_set_property_string(handle(), "hwdec", "no") >= 0) {
+            char *mode = mpvGetString(handle(), "hwdec");
+            if (mode && *mode && mpvSetString(handle(), "hwdec", "no") >= 0) {
                 savedDecoder = mode;
                 // The decoder change seeks back to the current frame. mpv can
                 // accept a backstep during that seek and silently discard it.
@@ -1260,7 +1261,7 @@ std::optional<double> Playback::readTime() {
     const QDeadlineTimer limit(500);
     const mpv_event *event;
     do {
-        event = mpv_wait_event(reader, limit.remainingTime() / 1000.);
+        event = mpvWaitEvent(reader, limit.remainingTime() / 1000.);
         if (event->event_id == MPV_EVENT_SHUTDOWN || (event->event_id == MPV_EVENT_NONE && limit.hasExpired())) return {};
     } while (event->event_id != MPV_EVENT_GET_PROPERTY_REPLY || event->reply_userdata != active->reads);
     if (event->error < 0) return {};
@@ -1317,7 +1318,7 @@ void Playback::seekAnswered(const mpv_event &event) {
 }
 void Playback::updateEstimate() {
     // These files have no picture, so mpv never waits for one here.
-    if (estimatedLength) mpv_get_property(handle(), "duration", MPV_FORMAT_DOUBLE, &duration);
+    if (estimatedLength) mpvGet(handle(), "duration", MPV_FORMAT_DOUBLE, &duration);
 }
 void Playback::cancelScrubAndSeek() {
     seekTimeout.stop();
@@ -1636,7 +1637,7 @@ int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &option
         (deck.startGiven ? "start=" + QByteArray::number(start, 'f', 6) + ',' : QByteArray()) + "af=" + options;
     const char *args[] = {"loadfile", name.constData(), "replace", "-1", settings.constData(), nullptr};
     mpv_node reply{};
-    const int result = mpv_command_ret(deck.client.get(), args, &reply);
+    const int result = mpvCommand(deck.client.get(), args, &reply);
     if (result < 0) return result;
     if (reply.format == MPV_FORMAT_NODE_MAP)
         for (int i = 0; i < reply.u.list->num; ++i)
@@ -1646,24 +1647,24 @@ int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &option
 }
 // Whether mpv may only estimate how long the file is, until its demuxer has read to the end.
 static bool estimatesLength(mpv_handle *mpv) {
-    char *format = mpv_get_property_string(mpv, "file-format");
+    char *format = mpvGetString(mpv, "file-format");
     const bool result = format && (qstrcmp(format, "mp3") == 0 || qstrcmp(format, "aac") == 0);
     mpv_free(format);
     return result;
 }
 void Playback::fileLoaded(std::optional<double> blendStart) {
-    char *path = mpv_get_property_string(handle(), "path");
+    char *path = mpvGetString(handle(), "path");
     const bool current = path && !file.isEmpty() && samePath(QString::fromUtf8(path), file);
     mpv_free(path);
     if (!current || loaded) return;
     loaded = true;
     endFound = estimatedLength = false;
     unproven = true;
-    mpv_get_property(handle(), "duration", MPV_FORMAT_DOUBLE, &duration);
-    mpv_get_property(handle(), "video-out-params/aspect", MPV_FORMAT_DOUBLE, &videoAspect);
+    mpvGet(handle(), "duration", MPV_FORMAT_DOUBLE, &duration);
+    mpvGet(handle(), "video-out-params/aspect", MPV_FORMAT_DOUBLE, &videoAspect);
     demuxerStart = framesPerSecond = 0;
-    mpv_get_property(handle(), "demuxer-start-time", MPV_FORMAT_DOUBLE, &demuxerStart);
-    mpv_get_property(handle(), "container-fps", MPV_FORMAT_DOUBLE, &framesPerSecond);
+    mpvGet(handle(), "demuxer-start-time", MPV_FORMAT_DOUBLE, &demuxerStart);
+    mpvGet(handle(), "container-fps", MPV_FORMAT_DOUBLE, &framesPerSecond);
     restoreTracks();
     if (hasVideo && rememberAspect) {
         const int index = aspectRatios.indexOf(record.aspectRatio);
@@ -1685,10 +1686,10 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
         // mpv corrects once its demuxer reaches the end. Reading this far ahead finds the end
         // before the crossfade or the sleep timer's fade is placed. Other formats store it.
         estimatedLength = estimatesLength(handle());
-        if (estimatedLength) mpv_set_property_string(handle(), "file-local-options/demuxer-readahead-secs", "30");
+        if (estimatedLength) mpvSetString(handle(), "file-local-options/demuxer-readahead-secs", "30");
         // File tags are distinct from stream names and the filename used for navigation.
         auto tag = [this](const char *key) {
-            char *value = mpv_get_property_string(handle(), key);
+            char *value = mpvGetString(handle(), key);
             const auto text = QString::fromUtf8(value).simplified();
             mpv_free(value);
             return text;
@@ -1757,7 +1758,7 @@ void Playback::clearCompletion() {
 bool Playback::startOverShortened() {
     if (!loaded || !estimatedLength || startedAt <= 0) return false;
     int eof = 0;
-    if (mpv_get_property(handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) < 0 || !eof) return false;
+    if (mpvGet(handle(), "eof-reached", MPV_FORMAT_FLAG, &eof) < 0 || !eof) return false;
     updateEstimate();
     if (startedAt <= duration + .5) return false;
     seekTo(0, false, false);
@@ -1870,7 +1871,7 @@ void Playback::respondToNext(bool playNext, bool remember) {
 }
 bool Playback::filter(Deck &deck, const char *action, const QByteArray &value, bool wait) {
     const char *args[] = {"af", action, value.constData(), nullptr};
-    const bool done = (wait ? mpv_command(deck.client.get(), args) : mpv_command_async(deck.client.get(), filterReply, args)) >= 0;
+    const bool done = (wait ? mpvCommand(deck.client.get(), args) : mpv_command_async(deck.client.get(), filterReply, args)) >= 0;
     // mpv reports the edit like a new output device, but keeps the equalizer's levels.
     // Writing them again would drop a few milliseconds. This reply marks the end of the edit.
     if (mpv_get_property_async(deck.client.get(), editReply, "pause", MPV_FORMAT_FLAG) >= 0) ++deck.edits;
@@ -1883,7 +1884,7 @@ bool Playback::fadeLast(Deck &deck, const char *label, const QByteArray &value, 
 }
 void Playback::silence(Deck &deck) {
     const char *args[] = {"stop", nullptr};
-    mpv_command(deck.client.get(), args);
+    mpvCommand(deck.client.get(), args);
     deck.equalizer->end();
 }
 void Playback::useFirstDeck() {
@@ -1931,7 +1932,7 @@ void Playback::nextLoaded() {
     const auto &saved = next->file.record;
     mpv_node list{};
     Tracks found;
-    if (mpv_get_property(mpv, "track-list", MPV_FORMAT_NODE, &list) >= 0) {
+    if (mpvGet(mpv, "track-list", MPV_FORMAT_NODE, &list) >= 0) {
         found = listTracks(list);
         mpv_free_node_contents(&list);
     }
@@ -1941,12 +1942,12 @@ void Playback::nextLoaded() {
     for (const auto &track : std::as_const(found.audio)) {
         const auto fields = track.toMap();
         if (id < 0 ? !fields["selected"].toBool() : fields["trackId"].toInt() != id) continue;
-        if (id >= 0) mpv_set_property_string(mpv, "aid", QByteArray::number(id).constData());
+        if (id >= 0) mpvSetString(mpv, "aid", QByteArray::number(id).constData());
         double delay = saved.delay(true, fields["key"].toString());
-        mpv_set_property(mpv, "audio-delay", MPV_FORMAT_DOUBLE, &delay);
+        mpvSet(mpv, "audio-delay", MPV_FORMAT_DOUBLE, &delay);
     }
     next->deck->equalizer->begin(true);
-    mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &next->duration);
+    mpvGet(mpv, "duration", MPV_FORMAT_DOUBLE, &next->duration);
     const double start = saved.resumePosition();
     if (start > 0 && estimatesLength(mpv)) next->duration = qMax(next->duration, saved.duration);
     next->start = start > 0 && next->duration - start > 5 ? start : 0;
@@ -1964,7 +1965,7 @@ void Playback::cueNext(double left) {
     const char *seek[] = {"seek", time.constData(), "absolute+exact", nullptr};
     if (length > 0) next->deck->equalizer->commit();
     if (length <= 0 || !fadeLast(*next->deck, "@fadein", Crossfade::fadeIn(next->start, length, next->linear)) ||
-        mpv_command(next->deck->client.get(), seek) < 0) {
+        mpvCommand(next->deck->client.get(), seek) < 0) {
         dropNext();
         noBlend = true;
         return;
@@ -1990,7 +1991,7 @@ bool Playback::endKnown() {
     if (!estimatedLength || endFound) return true;
     mpv_node state;
     // Without the cache state, rely on the length mpv reports, as before.
-    if (mpv_get_property(active->client.get(), "demuxer-cache-state", MPV_FORMAT_NODE, &state) < 0) return endFound = true;
+    if (mpvGet(active->client.get(), "demuxer-cache-state", MPV_FORMAT_NODE, &state) < 0) return endFound = true;
     std::optional<bool> reached;
     if (state.format == MPV_FORMAT_NODE_MAP)
         for (int i = 0; i < state.u.list->num; ++i)
@@ -2060,7 +2061,7 @@ void Playback::startBlend() {
     const Next incoming = *std::exchange(next, std::nullopt);
     endBlend();
     int hold = 0;
-    mpv_set_property(incoming.deck->client.get(), "pause", MPV_FORMAT_FLAG, &hold);
+    mpvSet(incoming.deck->client.get(), "pause", MPV_FORMAT_FLAG, &hold);
     // The rest of the track is still heard, so it counts as finished.
     reach(duration);
     sleep.finishFile();
@@ -2171,7 +2172,7 @@ void Playback::handleOther(Deck &deck, const mpv_event &event) {
         // sent. Only a restart after the seek began has the faded sound in its buffer.
         int seeking = 1;
         if (preparing && next->cueing && next->sought &&
-            mpv_get_property(deck.client.get(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking)
+            mpvGet(deck.client.get(), "seeking", MPV_FORMAT_FLAG, &seeking) >= 0 && !seeking)
             next->cued = true;
     } else if (event.event_id == MPV_EVENT_END_FILE) {
         const auto *end = static_cast<mpv_event_end_file *>(event.data);
@@ -2184,7 +2185,7 @@ void Playback::handleOther(Deck &deck, const mpv_event &event) {
     } else if (preparing && event.event_id == MPV_EVENT_PROPERTY_CHANGE && QByteArray(static_cast<mpv_event_property *>(event.data)->name) == "eof-reached") {
         // A damaged file can open and then have nothing to play.
         int ended = 0;
-        if (next->loaded && mpv_get_property(deck.client.get(), "eof-reached", MPV_FORMAT_FLAG, &ended) >= 0 && ended) {
+        if (next->loaded && mpvGet(deck.client.get(), "eof-reached", MPV_FORMAT_FLAG, &ended) >= 0 && ended) {
             dropNext();
             noBlend = true;
         }
@@ -2384,7 +2385,7 @@ void Playback::fadeForSleep(double from) {
     sleepFade = SleepFade{false, from + length, {{active, Crossfade::sleepOut(from, length)}}};
     if (outgoing) {
         double time = 0;
-        mpv_get_property(outgoing->client.get(), "time-pos", MPV_FORMAT_DOUBLE, &time);
+        mpvGet(outgoing->client.get(), "time-pos", MPV_FORMAT_DOUBLE, &time);
         sleepFade->filters.append({outgoing, Crossfade::sleepOut(time, length)});
     }
     placeSleepFade();

@@ -1,5 +1,6 @@
 #include "Preferences.h"
 #include "Playback.h"
+#include "MpvCalls.h"
 #include "SubtitleLanguage.h"
 #include "TrackPreferences.h"
 #include "TranscriptionLanguage.h"
@@ -43,7 +44,7 @@ bool Preferences::applyProfile(bool efficient) {
     if (activeProfile == int(efficient)) return false;
     activeProfile = efficient;
     auto set = [this](const char *key, const char *value) {
-        if (mpv_set_property_string(player.videoHandle(), key, value) < 0)
+        if (mpvSetString(player.videoHandle(), key, value) < 0)
             qWarning("Unavailable video option %s", key);
     };
     set("scale", efficient ? "bilinear" : "lanczos");
@@ -149,7 +150,7 @@ Preferences::Preferences(Playback &player) : player(player) {
     subtitleBackground = number("subtitleBackground", 0, 0, 1);
     subtitlePosition = number("subtitlePosition", 100, 0, 100);
     overrideASS = settings.value("overrideASS", false).toBool();
-    char *border = mpv_get_property_string(player.videoHandle(), "sub-border-style");
+    char *border = mpvGetString(player.videoHandle(), "sub-border-style");
     supportsBackground = border != nullptr;
     mpv_free(border);
 
@@ -214,15 +215,15 @@ void Preferences::resetCustomBands() {
 void Preferences::applyStyle() {
     auto *mpv = player.videoHandle();
     const auto family = subtitleFont.trimmed().toUtf8();
-    mpv_set_property_string(mpv, "sub-font", family.isEmpty() ? "sans-serif" : family.constData());
-    mpv_set_property(mpv, "sub-font-size", MPV_FORMAT_DOUBLE, &subtitleSize);
+    mpvSetString(mpv, "sub-font", family.isEmpty() ? "sans-serif" : family.constData());
+    mpvSet(mpv, "sub-font-size", MPV_FORMAT_DOUBLE, &subtitleSize);
     // Older libmpv builds use the original outline name and lack background boxes.
-    mpv_set_property(mpv, supportsBackground ? "sub-outline-size" : "sub-border-size",
+    mpvSet(mpv, supportsBackground ? "sub-outline-size" : "sub-border-size",
                      MPV_FORMAT_DOUBLE, &subtitleOutline);
     if (supportsBackground) {
-        mpv_set_property_string(mpv, "sub-border-style", subtitleBackground > 0 ? "background-box" : "outline-and-shadow");
+        mpvSetString(mpv, "sub-border-style", subtitleBackground > 0 ? "background-box" : "outline-and-shadow");
         const auto color = "0.0/0.0/0.0/" + QByteArray::number(subtitleBackground);
-        mpv_set_property_string(mpv, "sub-back-color", color.constData());
+        mpvSetString(mpv, "sub-back-color", color.constData());
     }
     applyPosition();
 }

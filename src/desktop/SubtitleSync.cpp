@@ -1,6 +1,7 @@
 #include "SubtitleSync.h"
 #include "SubtitleSource.h"
 #include "Playback.h"
+#include "MpvCalls.h"
 #include <QCryptographicHash>
 #include <QFileDialog>
 #include <QSettings>
@@ -642,18 +643,18 @@ bool SubtitleSync::render(const SubtitleTiming &value) {
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit()) return false;
     const auto path = name.toUtf8();
     const char *command[] = {"sub-add", path.constData(), "select", nullptr};
-    if (mpv_command(player.handle(), command) < 0) {
+    if (mpvCommand(player.handle(), command) < 0) {
         QFile::remove(name);
         return false;
     }
     int64_t selected = -1;
-    if (mpv_get_property(player.handle(), "sid", MPV_FORMAT_INT64, &selected) < 0 || selected <= 0 || selected == originalId)
+    if (mpvGet(player.handle(), "sid", MPV_FORMAT_INT64, &selected) < 0 || selected <= 0 || selected == originalId)
         return false;
     removeRendered(false);
     player.renderedSubtitleId = int(selected);
     renderedPath = name;
-    mpv_set_property_string(player.handle(), "sub-speed", "1");
-    mpv_set_property_string(player.handle(), "sub-delay", "0");
+    mpvSetString(player.handle(), "sub-speed", "1");
+    mpvSetString(player.handle(), "sub-delay", "0");
     return true;
 }
 

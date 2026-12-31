@@ -1,6 +1,7 @@
 #include "ClipExport.h"
 #include "Playback.h"
 #include "History.h"
+#include "MpvCalls.h"
 #include <QFileDialog>
 #include <QRegularExpression>
 #include <cmath>
@@ -79,9 +80,9 @@ void ClipExport::remember() {
     auto *mpv = player.handle();
     int64_t track = -1;
     double first = 0, last = 0;
-    if (mpv_get_property(mpv, "sid", MPV_FORMAT_INT64, &track) < 0 ||
-        mpv_get_property(mpv, "sub-start", MPV_FORMAT_DOUBLE, &first) < 0 ||
-        mpv_get_property(mpv, "sub-end", MPV_FORMAT_DOUBLE, &last) < 0 || !(last > first)) return;
+    if (mpvGet(mpv, "sid", MPV_FORMAT_INT64, &track) < 0 ||
+        mpvGet(mpv, "sub-start", MPV_FORMAT_DOUBLE, &first) < 0 ||
+        mpvGet(mpv, "sub-end", MPV_FORMAT_DOUBLE, &last) < 0 || !(last > first)) return;
     for (const auto &line : std::as_const(seen))
         if (line.track == track && line.first == first) return;
     seen.append({track, first, last});
@@ -92,16 +93,16 @@ ClipRange ClipExport::line() const {
     auto *mpv = player.handle();
     int64_t track = -1;
     double first = 0, last = 0, speed = 1, delay = 0;
-    if (mpv_get_property(mpv, "sid", MPV_FORMAT_INT64, &track) < 0) return {};
+    if (mpvGet(mpv, "sid", MPV_FORMAT_INT64, &track) < 0) return {};
     // mpv reports a line's own times. The screen shows them after the track's timing corrections,
     // and a track with scoped shifts plays from a retimed copy with its own id.
-    mpv_get_property(mpv, "sub-speed", MPV_FORMAT_DOUBLE, &speed);
-    mpv_get_property(mpv, "sub-delay", MPV_FORMAT_DOUBLE, &delay);
+    mpvGet(mpv, "sub-speed", MPV_FORMAT_DOUBLE, &speed);
+    mpvGet(mpv, "sub-delay", MPV_FORMAT_DOUBLE, &delay);
     const auto range = [&](double from, double to) {
         return ClipRange{player.duration, qMax(0., from * speed + delay), qMin(player.duration, to * speed + delay)};
     };
-    if (mpv_get_property(mpv, "sub-start", MPV_FORMAT_DOUBLE, &first) >= 0 &&
-        mpv_get_property(mpv, "sub-end", MPV_FORMAT_DOUBLE, &last) >= 0 && range(first, last).valid())
+    if (mpvGet(mpv, "sub-start", MPV_FORMAT_DOUBLE, &first) >= 0 &&
+        mpvGet(mpv, "sub-end", MPV_FORMAT_DOUBLE, &last) >= 0 && range(first, last).valid())
         return range(first, last);
     // Between lines, the one just heard. Before any, the next one.
     ClipRange previous, next;
@@ -181,7 +182,7 @@ void ClipExport::markEnd() {
 void ClipExport::prepare() {
     job = {};
     job.source = player.mediaPath();
-    char *container = mpv_get_property_string(player.handle(), "file-format");
+    char *container = mpvGetString(player.handle(), "file-format");
     job.indexed = !QByteArrayList{"mpegts", "mpeg"}.contains(QByteArray(container));
     mpv_free(container);
     job.range.duration = player.duration;
@@ -190,7 +191,7 @@ void ClipExport::prepare() {
     job.name = QFileInfo(job.source).completeBaseName().left(40).replace(QRegularExpression(R"([\\/:*?"<>|])"), "-") + " clip";
     if (job.name.startsWith('.')) job.name.prepend("Clip ");
     int64_t stream = -1;
-    if (player.hasVideo && mpv_get_property(player.handle(), "current-tracks/video/ff-index", MPV_FORMAT_INT64, &stream) >= 0)
+    if (player.hasVideo && mpvGet(player.handle(), "current-tracks/video/ff-index", MPV_FORMAT_INT64, &stream) >= 0)
         job.videoStream = int(stream);
     const auto audio = selectedAudio(player);
     job.externalAudio = audio.value("external").toString();
@@ -214,7 +215,7 @@ void ClipExport::prepare() {
         subtitles << track.value("label").toString();
     }
     double fps = 0;
-    mpv_get_property(player.handle(), "estimated-vf-fps", MPV_FORMAT_DOUBLE, &fps);
+    mpvGet(player.handle(), "estimated-vf-fps", MPV_FORMAT_DOUBLE, &fps);
     step = fps >= 1 && fps <= 240 ? 1 / fps : 1./30.;
     output.clear();
     error = modes.isEmpty() ? tr("No supported media track selected.") : QString();
@@ -359,7 +360,7 @@ void ClipExport::stopPreview() {
 void ClipExport::updatePreview() {
     if (!editable() || (armed && player.paused) || (!armed && elapsed.elapsed() > 3000)) return stopPreview();
     double time = 0;
-    if (player.seekState != Playback::SeekState::Landed || mpv_get_property(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) < 0) return;
+    if (player.seekState != Playback::SeekState::Landed || mpvGet(player.handle(), "time-pos", MPV_FORMAT_DOUBLE, &time) < 0) return;
     if (!armed && (time < start() - .1 || time > start() + .75)) return;
     armed = true;
     if (!player.atEnd() && time < end() - step / 2) return;
