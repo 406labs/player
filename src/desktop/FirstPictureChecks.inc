@@ -190,10 +190,22 @@
             }
             if (!right) return false;
 
-            // The same for a jump right after another one, with a change of tracks in between.
-            for (const bool interrupted : {false, true}) for (int round = 0; round < 3 * rounds; ++round) {
+            // The same for a jump right after another one, with a change of tracks in between. Player then sends the first
+            // jump again. In the last way mpv is late, so it gets that one and the second jump together.
+            mpv_stream_cb_add_ro(player.handle(), "late", nullptr, [](void *, char *, mpv_stream_cb_info *file) -> int {
+                QThread::msleep(50);
+                file->read_fn = [](void *, char *, uint64_t) -> int64_t { return 0; };
+                file->close_fn = [](void *) {};
+                return 0;
+            });
+            for (const QString way : {"at once", "interrupted", "late"}) for (int round = 0; round < 3 * rounds; ++round) {
                 if (!playOther(2) || !playOther(1)) return false;
-                const auto normal = interrupt(interrupted);
+                const auto normal = interrupt(way == "interrupted");
+                if (way == "late") Playback::betweenRequests = [&] {
+                    ++interruptions;
+                    const char *file[] = {"load-input-conf", "late://", nullptr};
+                    mpv_command_async(player.handle(), 0, file);
+                };
                 player.seek(20.5);
                 player.chooseTrack(true, round % 2 ? 1 : 2);
                 player.seek(45.5);
@@ -208,8 +220,8 @@
                     else if ((there || time > 5) && std::abs(time - 21) > .6 && !wrong.contains(time)) wrong << time;
                     return there && player.position > 45.6;
                 })) return false;
-                if (!wrong.isEmpty() || (interrupted && !interruptions)) {
-                    qCritical() << "FAIL no picture from another place shows with a jump after a change of tracks" << interrupted << wrong << interruptions;
+                if (!wrong.isEmpty() || (way != "at once" && !interruptions)) {
+                    qCritical() << "FAIL no picture from another place shows with a jump after a change of tracks" << way << wrong << interruptions;
                     return false;
                 }
             }

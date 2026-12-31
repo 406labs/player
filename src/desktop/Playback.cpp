@@ -1174,14 +1174,17 @@ int Playback::sendSeek(double target) {
         // needs two before it shows the first.
         held = active->requests->hold(holdReply);
         mpv_command_async(handle(), 0, drop);
+        active->dropped = true;
         if (betweenRequests) betweenRequests();
     }
     active->repeatPause();
     const auto reply = seekReply | uint64_t(++seekNumber) << seekShift;
     // On its way to the start it was given, or to an earlier seek, mpv holds a seek back until it has shown a picture, for
-    // up to 0.3 s. After dropped buffers, that picture can be from anywhere. It never waits when its time is set.
-    const int result = afresh || active->startGiven ? mpv_set_property_async(handle(), reply, "time-pos", MPV_FORMAT_DOUBLE, &sought)
-                                                    : mpv_command_async(handle(), reply, args);
+    // up to 0.3 s. After dropped buffers, that picture can be from anywhere, also when this seek replaces the one they were
+    // dropped for. mpv never waits when its time is set.
+    const int result = active->dropped || active->startGiven
+        ? mpv_set_property_async(handle(), reply, "time-pos", MPV_FORMAT_DOUBLE, &sought)
+        : mpv_command_async(handle(), reply, args);
     if (result < 0) {
         active->tracksSwitched = afresh;
         return result;
@@ -1658,7 +1661,7 @@ int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &option
     // mpv can keep an output from file to file, the null one included.
     reopenOutput(deck);
     deck.selection.clear();
-    deck.tracksSwitched = false;
+    deck.tracksSwitched = deck.dropped = false;
     deck.startGiven = start > 0;
     // Hold the new file until its selected tracks and timing are restored. Without the start, mpv would show the
     // file's first picture before it hears where to go.
@@ -2331,7 +2334,7 @@ void Playback::drain() {
         }
         if (event->event_id == MPV_EVENT_SEEK && seekState == SeekState::Accepted) {
             seekState = SeekState::Started;
-            deck.wentOn = false;
+            deck.wentOn = deck.dropped = false;
             resumeIfWaiting();
         } else if (event->event_id == MPV_EVENT_SEEK && seekState != SeekState::Sent) {
             // Player didn't ask for this one. A time other than the length shows that mpv had another reason.

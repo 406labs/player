@@ -311,6 +311,8 @@ private:
         // The tracks this player had selected last, and whether they have changed since its latest seek.
         QByteArray selection;
         bool tracksSwitched = false;
+        // It has dropped its buffers for a seek that it hasn't begun yet.
+        bool dropped = false;
         // mpv got the place to start from with the file, and hasn't settled there yet.
         bool startGiven = false;
     };

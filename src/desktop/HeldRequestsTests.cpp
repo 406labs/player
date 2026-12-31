@@ -13,7 +13,7 @@
 #define CHECK(test, ...) do { if (!(test)) { qCritical() << "Failure at" << __LINE__ << #test __VA_ARGS__; return 1; } } while (false)
 
 namespace {
-constexpr uint64_t holding = 1, dropping = 2, jumping = 3;
+constexpr uint64_t holding = 1, dropping = 2, jumping = 3, stalling = 4;
 
 class Mpv {
 public:
@@ -31,6 +31,17 @@ public:
     int drop() const {
         const char *args[] = {"drop-buffers", nullptr};
         return mpv_command_async(handle.get(), dropping, args);
+    }
+    // Keeps mpv from taking requests for a while.
+    int stall() const {
+        mpv_stream_cb_add_ro(handle.get(), "late", nullptr, [](void *, char *, mpv_stream_cb_info *file) -> int {
+            QThread::msleep(200);
+            file->read_fn = [](void *, char *, std::uint64_t) -> std::int64_t { return 0; };
+            file->close_fn = [](void *) {};
+            return 0;
+        });
+        const char *args[] = {"load-input-conf", "late://", nullptr};
+        return mpv_command_async(handle.get(), stalling, args);
     }
     int jump(double seconds) const { return mpv_set_property_async(handle.get(), jumping, "time-pos", MPV_FORMAT_DOUBLE, &seconds); }
     // The answers that come within this time, in their order. A failed one is negative.
@@ -93,19 +104,22 @@ int run(const QByteArray &video) {
         { const auto held = mpv.requests->hold(holding); }
         CHECK(mpv.answers(1, limit) == QList<int>({holding}) && mpv.goesOn());
 
-        // The queue fills up while mpv is held. Then nothing more can be sent, not even what holds it.
+        // The queue fills up while mpv is held. Then nothing more can be sent, not even what holds it. mpv is late, so it
+        // hasn't come to the first hold yet when the next one begins.
         int sent = 0;
+        CHECK(mpv.stall() >= 0);
         {
             const auto held = mpv.requests->hold(holding);
             while (sent < 100000 && mpv.jump(20) >= 0) ++sent;
             CHECK(sent > 0 && sent < 100000 && mpv.drop() == MPV_ERROR_EVENT_QUEUE_FULL);
         }
-        CHECK(mpv.goesOn());
         {
             const auto held = mpv.requests->hold(holding);
-            CHECK(mpv.drop() == MPV_ERROR_EVENT_QUEUE_FULL && mpv.goesOn());
+            CHECK(mpv.drop() == MPV_ERROR_EVENT_QUEUE_FULL);
+            // By now it's in the first one, and waits for this lock.
+            QThread::msleep(300);
         }
-        CHECK(mpv.answers(sent + 1, limit).size() == sent + 1);
+        CHECK(mpv.goesOn() && mpv.answers(sent + 2, limit).size() == sent + 2);
         {
             const auto held = mpv.requests->hold(holding);
             CHECK(mpv.drop() >= 0 && mpv.jump(20) >= 0 && mpv.answers(1, 50).isEmpty());

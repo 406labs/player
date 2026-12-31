@@ -23,8 +23,9 @@ public:
     HeldRequests &operator=(const HeldRequests &) = delete;
 
     // mpv takes nothing that's sent from here on until the lock is gone, and then everything before it goes on. Nothing
-    // in between may wait for mpv, since then both would wait. The lock ends with its block, so mpv always goes on, also
-    // when a request can't be sent. If this one can't, mpv takes the others one by one.
+    // in between may wait for mpv, since then both would wait, even if this request can't be sent: mpv can still be at an
+    // earlier one. The lock ends with its block, so mpv always goes on. If this request can't be sent, mpv takes the
+    // others one by one.
     [[nodiscard]] std::unique_lock<std::mutex> hold(std::uint64_t reply) {
         std::unique_lock lock(sending);
         const char *file[] = {"load-input-conf", "held://", nullptr};
