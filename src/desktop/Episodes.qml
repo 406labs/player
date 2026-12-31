@@ -5,7 +5,8 @@ Rectangle {
     id: panel
     required property color accent
     readonly property bool editing: enabled && search.activeFocus
-    property bool openingEpisode: false
+    // The file chosen here, which opens once its drive answers.
+    property string chosen: ""
     property bool chapters: false
     readonly property bool hasChapters: nav.chapters.length > 0
     readonly property bool showFolder: height >= 190
@@ -227,9 +228,8 @@ Rectangle {
                 }
             }
             onClicked: {
-                panel.openingEpisode = true
+                panel.chosen = playback.path.slice(0, playback.path.lastIndexOf("/") + 1) + playback.episodes[modelData.index]
                 playback.openEpisode(modelData.index)
-                panel.openingEpisode = false
             }
         }
     }

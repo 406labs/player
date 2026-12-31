@@ -84,7 +84,7 @@ bool LocalTranslation::textual(const QVariantMap &track) {
 }
 
 QString LocalTranslation::issue(const QString &video, const QVariantMap &track) {
-    if (track.isEmpty() || !QFileInfo(video).isFile()) return tr("Select a text subtitle track first.");
+    if (track.isEmpty() || video.isEmpty()) return tr("Select a text subtitle track first.");
     if (!textual(track)) return tr("Choose text subtitles. Image subtitles can’t be translated.");
     if (track.value("key").toString().isEmpty() || MediaExtraction::input(video, track, false).isEmpty())
         return tr("Player can’t read this subtitle track. Choose another track.");

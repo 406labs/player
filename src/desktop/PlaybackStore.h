@@ -54,6 +54,8 @@ struct PlaybackRecord {
 
     QMap<QString, GeneratedSubtitle> generatedSubtitles() const;
     void rememberGenerated(const GeneratedSubtitle &track);
+    // For a track whose copy is gone. One that was saved anew since then keeps its place.
+    void useCache(const GeneratedSubtitle &track);
 
     void updateProgress(double seconds, double length);
     double resumePosition() const;
@@ -79,6 +81,9 @@ class PlaybackStore {
 public:
     PlaybackRecord load(const QString &file) const;
     bool save(const QString &file, const PlaybackRecord &record) const;
+    // A loaded record as it was saved last. Doesn't ask the file's drive, so it's for a record that another thread loaded,
+    // which can have changed before it arrives.
+    PlaybackRecord latest(const PlaybackRecord &record) const;
     static bool canRoundTrip(const QByteArray &bytes);
     // A digest of the file's current identity, which survives renames and same-volume moves.
     static QString identity(const QString &file);

@@ -1,4 +1,5 @@
 #pragma once
+#include "DriveQuestion.h"
 #include "MediaArtwork.h"
 
 #include "MediaCommand.h"
@@ -95,6 +96,7 @@ private:
     void requestArtwork(const QString &file, double seconds);
     Playback &player;
     QWindow &window;
+    DriveQuestion looking;
     MediaArtwork artwork{[this] { refresh(); }};
     DesktopMediaState published;
     QElapsedTimer clock;

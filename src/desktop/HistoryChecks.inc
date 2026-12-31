@@ -191,7 +191,7 @@
             const auto mediaDir = QFileInfo(originalFile).dir();
             for (const auto &file : {originalFile, mediaDir.filePath("Season 2/Episode 1.mkv"),
                                      mediaDir.filePath("Music/Scene.mkv")}) {
-                history.opened(file, 12, 0, {}, false, {}, {});
+                history.opened(file, 12, 0, {}, false, {}, {}, {});
                 history.updateProgress(file, 3, 12);
             }
             history.refresh();
@@ -293,7 +293,7 @@
                 return [root] { return root.isEmpty() ? QList<Volume>{} : QList<Volume>{{root, "Series-4TB", "smoke:series"}}; };
             };
             history.setVolumes(mountedAt(drive));
-            history.opened(episode, 12, 0, {}, false, {}, {});
+            history.opened(episode, 12, 0, {}, false, {}, {}, mountedAt(drive)().first());
             history.updateProgress(episode, 6, 12);
             history.refresh();
             const auto onlyCard = [&] { return history.groups().size() == 1 ? history.groups().first().toMap() : QVariantMap{}; };
@@ -423,8 +423,8 @@
             if (!output.isEmpty()) capture().save(output + ".history-moved.png");
             // A file the chosen folder doesn't hold keeps its own card.
             const auto lost = again + "/Show/Season 3/Show S03E99.mkv";
-            history.opened(lost, 12, 0, {}, false, {}, {});
-            history.opened(again + "/Show/Season 3/Show S03E07.mkv", 12, 0, {}, false, {}, {});
+            history.opened(lost, 12, 0, {}, false, {}, {}, mountedAt(again)().first());
+            history.opened(again + "/Show/Season 3/Show S03E07.mkv", 12, 0, {}, false, {}, {}, mountedAt(again)().first());
             if (history.relocate(again + "/Show/Season 3", again + "/Show")) {
                 qCritical("FAIL History attached a folder without its files");
                 return false;

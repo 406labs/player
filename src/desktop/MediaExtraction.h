@@ -24,7 +24,7 @@ inline QStringList input(const QString &media, const QVariantMap &track, bool au
     const auto external = track["external"].toString();
     const auto source = external.isEmpty() ? media : external;
     const int stream = track.value("stream", -1).toInt();
-    if (!QFileInfo(source).isFile() || (external.isEmpty() && stream < 0)) return {};
+    if (source.isEmpty() || (external.isEmpty() && stream < 0)) return {};
     return {"-i", source, "-map", external.isEmpty() ? QString("0:%1").arg(stream) : audio ? "0:a:0" : "0:s:0"};
 }
 

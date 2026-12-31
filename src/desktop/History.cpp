@@ -277,7 +277,7 @@ void History::persist() {
 }
 
 void History::opened(const QString &path, double duration, int bookmarkCount, const QString &chapter,
-                     bool audio, const QString &trackTitle, const QString &artist) {
+                     bool audio, const QString &trackTitle, const QString &artist, const Volume &volume) {
     forgetRemoval();
     double position = 0;
     for (int i = 0; i < entries.size(); ++i)
@@ -292,8 +292,7 @@ void History::opened(const QString &path, double duration, int bookmarkCount, co
         row["artist"] = artist;
     }
     // Remember the drive, so History can ask for it by name once it's unplugged.
-    const auto volume = volumeAt(QFileInfo(path).absolutePath()).toMap();
-    if (!volume.isEmpty()) row["volume"] = volume;
+    if (!volume.isEmpty()) row["volume"] = volume.toMap();
     entries.prepend(row);
     if (entries.size() > limit) entries.removeLast();
     folders.clear();

@@ -28,6 +28,7 @@ DesktopMedia::DesktopMedia(Playback &player, QWindow &window, const Backend &cre
     connect(&player, &Playback::mediaChanging, this, [this] {
         showWhenLoaded = false;
         awaited.clear();
+        looking.drop();
     });
     connect(&player, &Playback::mediaReady, this, [this] {
         if (this->player.loaded && std::exchange(showWhenLoaded, false) && this->player.hasVideo) backend->bringForward(this->window);
@@ -104,14 +105,16 @@ void DesktopMedia::refresh() {
 // Continues the last video as its card in History does.
 void DesktopMedia::resume() {
     // Another file is opening.
-    if (!player.path().isEmpty()) return;
+    if (!player.path().isEmpty() || player.opening()) return;
     const QFileInfo file(player.continuation);
     // Its card can't continue yet either, and may continue with another file in a moment.
     if (player.history.loading(file.absolutePath())) return;
     // It may have gone since History last looked. Its card then says so, without an error.
-    if (!file.isFile()) return player.history.recheck(file.absolutePath());
-    player.open(file.filePath());
-    showWhenLoaded = !player.path().isEmpty();
+    looking.ask([file] { return file.isFile(); }, [this, file](bool there) {
+        if (player.opening()) return;
+        if (!there) return player.history.recheck(file.absolutePath());
+        player.openAt(file.filePath(), -1, [this] { showWhenLoaded = true; });
+    });
 }
 
 void DesktopMedia::continueLast() {

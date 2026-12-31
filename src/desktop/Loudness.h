@@ -1,4 +1,5 @@
 #pragma once
+#include "DriveQuestion.h"
 #include "MediaProcess.h"
 
 #include <QMap>
@@ -41,6 +42,8 @@ struct Snapshot {
     bool operator!=(const Snapshot &other) const { return !(*this == other); }
 };
 std::optional<Snapshot> snapshot(const QString &path);
+// The levels kept for a file. With its snapshot, this doesn't ask the drive.
+std::optional<QMap<int, double>> stored(const Snapshot &file);
 std::optional<QMap<int, double>> stored(const QString &path);
 void store(const Snapshot &file, const QMap<int, double> &levels);
 }
@@ -62,8 +65,9 @@ public:
     ~Loudness() override;
     bool enabled() const { return on; }
     void setEnabled(bool value);
-    // A file finished loading. Returns its starting gain, which the caller sets before the audio starts.
-    double opened(const QString &path, bool video, int stream);
+    // A file finished loading. Its snapshot was taken before that, because this doesn't ask the drive. Returns its
+    // starting gain, which the caller sets before the audio starts.
+    double opened(const QString &path, bool video, int stream, const std::optional<LoudnessScan::Snapshot> &file);
     // Playback began, so measuring can start soon without slowing the opening.
     void started();
     // The selected audio stream changed. Its gain applies at once, since the switch interrupts the sound.
@@ -79,7 +83,7 @@ signals:
     void changed();
 private:
     void refresh();
-    void launch(const QString &path);
+    void launch(const QString &path, const std::optional<LoudnessScan::Snapshot> &file);
     void run(const QString &program, const QStringList &arguments);
     void finished();
     void fail();
@@ -92,6 +96,10 @@ private:
     QTimer settle, ramp, deadline;
     QString current, next, running;
     QList<int> streams;
+    // The current file as it was when it opened, or when it was measured since.
+    std::optional<LoudnessScan::Snapshot> playingFile;
+    // What to measure next, or whether the measured file is still the same.
+    DriveQuestion looking;
     std::optional<LoudnessScan::Snapshot> scanned;
     // Files measured or failed while the current one played, so one that keeps changing, or
     // can't be measured, isn't read again and again. The next file to open starts afresh.

@@ -595,6 +595,13 @@ void PlaybackRecord::rememberGenerated(const GeneratedSubtitle &track) {
     data.insert("generatedSubtitles", entries);
 }
 
+void PlaybackRecord::useCache(const GeneratedSubtitle &track) {
+    auto now = generatedSubtitles().value(track.id);
+    if (now.path != track.path || now.sha != track.sha) return;
+    now.path = now.cache;
+    rememberGenerated(now);
+}
+
 QString PlaybackStore::trackKey(bool audio, int id, int ffIndex, const QString &codec,
                                 const QString &title, const QString &language, const QString &externalFile) {
     if (!externalFile.isEmpty()) return "external:" + QFileInfo(externalFile).absoluteFilePath();
@@ -628,6 +635,16 @@ PlaybackRecord PlaybackStore::load(const QString &file) const {
     }
     populate(record, data);
     return record;
+}
+
+PlaybackRecord PlaybackStore::latest(const PlaybackRecord &record) const {
+    const auto data = decode(QSettings().value(record.storageKey).toByteArray());
+    if (data.isEmpty()) return record;
+    PlaybackRecord saved;
+    saved.loadedPath = record.loadedPath;
+    saved.storageKey = record.storageKey;
+    populate(saved, data);
+    return saved;
 }
 
 void PlaybackStore::populate(PlaybackRecord &record, const QJsonObject &data) {
