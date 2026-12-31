@@ -326,6 +326,8 @@ void Playback::applyTextScale(quint64 reply) {
     int withWindow = panelTextScale == 0;
     double scale = withWindow ? 1 : panelTextScale;
     mpv_set_property_async(videoHandle(), 0, "sub-scale-with-window", MPV_FORMAT_FLAG, &withWindow);
+    // The second subtitle keeps the main line's size.
+    mpv_set_property_async(videoHandle(), 0, "secondary-sub-scale", MPV_FORMAT_DOUBLE, &scale);
     mpv_set_property_async(videoHandle(), reply, "sub-scale", MPV_FORMAT_DOUBLE, &scale);
 }
 void Playback::textScaleForScreenshot() {
@@ -336,6 +338,7 @@ void Playback::textScaleForScreenshot() {
     emit frameRequested();
     mpv_request_log_messages(videoHandle(), "v");
     double scale = 1;
+    mpv_set_property_async(videoHandle(), 0, "secondary-sub-scale", MPV_FORMAT_DOUBLE, &scale);
     mpv_set_property_async(videoHandle(), 0, "sub-scale", MPV_FORMAT_DOUBLE, &scale);
 }
 void Playback::screenshotTaken() {

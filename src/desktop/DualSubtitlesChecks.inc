@@ -401,6 +401,38 @@
                     return false;
                 }
                 if (!output.isEmpty()) capture().save(output + ".wide-film.png");
+                // Opening a side panel shrinks the main line's text with the picture, and the top line's with it.
+                const auto widths = [&] {
+                    const auto im = capture();
+                    const auto area = video->mapRectToScene(video->boundingRect());
+                    const auto span = [&](int from, int step) {
+                        int left = int(area.right()), right = int(area.left()), y = from;
+                        for (; y > int(area.top()) && y < int(area.bottom()) && textRow(im, area, y); y += step)
+                            for (int x = int(area.left()); x < int(area.right()); ++x) {
+                                const auto pixel = im.pixelColor(x, y);
+                                if (pixel.red() > 180 && pixel.green() > 180 && pixel.blue() > 180) { left = qMin(left, x); right = qMax(right, x); }
+                            }
+                        return right > left ? double(right - left) : 0.;
+                    };
+                    return std::pair{span(int(firstRow()), 1), span(int(lastRow()), -1)};
+                };
+                const auto [topBefore, bottomBefore] = widths();
+                root.setProperty("showEpisodes", true);
+                if (!until("with the episodes open, the top line shrinks as much as the main one", [&] {
+                    const auto [top, bottom] = widths();
+                    return topBefore > 0 && bottomBefore > 0 && top > 0 && bottom > 0 && bottom < bottomBefore * .97
+                        && std::abs(top / topBefore - bottom / bottomBefore) < .04;
+                })) {
+                    const auto [top, bottom] = widths();
+                    qCritical() << "Top" << topBefore << "to" << top << "and bottom" << bottomBefore << "to" << bottom;
+                    return false;
+                }
+                if (!output.isEmpty()) capture().save(output + ".wide-film-episodes.png");
+                root.setProperty("showEpisodes", false);
+                if (!until("with the episodes closed, both lines are back to their size", [&] {
+                    const auto [top, bottom] = widths();
+                    return std::abs(top - topBefore) <= 2 && std::abs(bottom - bottomBefore) <= 2;
+                })) return false;
                 player.chooseSecondTrack(0);
             }
 
