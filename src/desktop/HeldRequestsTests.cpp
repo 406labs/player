@@ -18,8 +18,8 @@ constexpr uint64_t holding = 1, dropping = 2, jumping = 3;
 class Mpv {
 public:
     Mpv() {
-        for (const auto &[name, value] : {std::pair{"vo", "null"}, {"ao", "null"}, {"config", "no"}, {"load-scripts", "no"}, {"ytdl", "no"},
-                {"keep-open", "yes"}, {"input-default-bindings", "no"}})
+        // Only options that every mpv has. The AppImage's is built without scripts.
+        for (const auto &[name, value] : {std::pair{"vo", "null"}, {"ao", "null"}, {"config", "no"}, {"keep-open", "yes"}, {"input-default-bindings", "no"}})
             if (mpv_set_option_string(handle.get(), name, value) < 0) qFatal("mpv has no option %s", name);
         if (mpv_initialize(handle.get()) < 0) qFatal("Can't start mpv");
         requests = std::make_unique<HeldRequests>(handle.get());
