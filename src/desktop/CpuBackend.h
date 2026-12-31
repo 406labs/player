@@ -3,6 +3,9 @@
 #include "CpuFeatures.h"
 #include <QDir>
 #include <ggml-backend.h>
+#ifndef PLAYER_GGML_VARIANTS
+#include <ggml-cpu.h>
+#endif
 #include <string>
 
 // On x86-64 Windows and Linux, ggml is built in several variants, one per level of processor
@@ -47,17 +50,25 @@ inline bool load(const char *engine) {
         }
         break;
     }
-#else
-    (void)engine;
-#endif
     return ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU) != nullptr;
+#else
+    // The CPU code is built in. Asking the registry would also start Metal on a Mac, which can
+    // take half a minute, so leave that to the jobs that use it.
+    (void)engine;
+    return true;
+#endif
 }
 
 // The instructions the loaded CPU code uses, such as "SSE3 AVX AVX2 FMA".
 inline std::string features() {
+#ifdef PLAYER_GGML_VARIANTS
     const auto device = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
     if (!device) return {};
     const auto reg = ggml_backend_dev_backend_reg(device);
+#else
+    // Straight from the built-in CPU backend, without the registry and its other backends.
+    const auto reg = ggml_backend_cpu_reg();
+#endif
     using Features = ggml_backend_feature *(*)(ggml_backend_reg_t);
     const auto list = reinterpret_cast<Features>(ggml_backend_reg_get_proc_address(reg, "ggml_backend_get_features"));
     std::string names;
