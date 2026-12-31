@@ -2,6 +2,7 @@
 #include "CrashedJob.h"
 #include "TestWait.h"
 #include "TranscriptionLanguage.h"
+#include "WhisperProcess.h"
 #include "WhisperProtocol.h"
 #include <QCoreApplication>
 #include <QDebug>
@@ -70,6 +71,20 @@ int simulateHelper() {
             std::fflush(stdout);
             std::_Exit(1);
         }
+    }
+    // How a job on the GPU goes wrong, for WhisperProcess alone. On the processor it works.
+    if (const auto mode = qgetenv("PLAYER_TEST_GPU_MODE"); !mode.isEmpty()) {
+        const bool cpu = request["cpu"].toBool();
+        // A driver that stops answering, before the helper is ready.
+        if (mode == "stall" && !cpu) {
+            QThread::sleep(beyondPatience);
+            return 1;
+        }
+        // The GPU couldn't load the model, so the helper went on with the processor.
+        std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"base\"%s}\n",
+                    mode == "fallback" && !cpu ? ",\"fallback\":true" : "");
+        std::printf("{\"event\":\"done\",\"language\":\"ja\",\"others\":[]}\n");
+        return 0;
     }
     std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"%s\"}\n", detector ? "silero" : "base");
     if (request["action"] == "probe") {
@@ -263,14 +278,18 @@ int main(int argc, char **argv) {
     qunsetenv("PLAYER_TEST_EXIT");
     japanese["lang"] = "eng";
     task.setSource(video, true, 2, {japanese});
+#ifdef PLAYER_GGML_VULKAN
     // A job that fails on the GPU runs once more on the processor.
     const auto tries = dir.filePath("tries");
     qputenv("PLAYER_TEST_GPU", tries.toUtf8());
+#endif
     task.start("base", false, "ja");
     CHECK(until(idle) && task.error().isEmpty() && successes == 1 && selected);
+#ifdef PLAYER_GGML_VULKAN
     QFile triesFile(tries);
     CHECK(triesFile.open(QFile::ReadOnly) && triesFile.readAll() == "gpu cpu ");
     qunsetenv("PLAYER_TEST_GPU");
+#endif
     const auto cached = task.resultPath();
     CHECK(QFile::exists(cached) && !task.saved());
     qputenv("PLAYER_TEST_EXIT", "1");
@@ -471,5 +490,29 @@ int main(int argc, char **argv) {
     CHECK(ffmpeg({"-f", "lavfi", "-i", "color=black:s=64x64:r=25:d=11", "-itsoffset", "2", "-i", intact,
                   "-c:v", "mpeg2video", "-c:a", "mp2", "-muxdelay", "0", "-muxpreload", "0", "-output_ts_offset", "10", late}));
     CHECK(sounds(late, 11, 1, 10) == (QList<int>{30, 60, 90}));
+#ifdef PLAYER_GGML_VULKAN
+    // A GPU job that stops answering is given up and runs on the processor. One the helper had to
+    // move to the processor keeps the next jobs off the GPU.
+    const auto attempt = [&](const QByteArray &mode, bool &retried) {
+        qputenv("PLAYER_TEST_GPU_MODE", mode);
+        WhisperProcess process(nullptr);
+        QString result = "none";
+        QObject::connect(&process, &WhisperProcess::complete, [&](const QString &error) {
+            result = error;
+            retried = process.retryOnCpu(error);
+        });
+        process.run(helper, QJsonObject{{"action", "transcribe"}, {"model", video}});
+        if (!waitUntil([&] { return result != "none"; }, {})) return QString("no end");
+        return result;
+    };
+    WhisperProcess::patience() = {500, 500};
+    bool retried = false;
+    WhisperProcess::gpuFailed() = false;
+    CHECK(attempt("stall", retried) == "process" && retried && WhisperProcess::gpuFailed());
+    CHECK(attempt("stall", retried).isEmpty() && !retried);
+    WhisperProcess::gpuFailed() = false;
+    CHECK(attempt("fallback", retried).isEmpty() && !retried && WhisperProcess::gpuFailed());
+    qunsetenv("PLAYER_TEST_GPU_MODE");
+#endif
     return 0;
 }

@@ -27,7 +27,7 @@ if [[ -d $(dirname "$exe")/whisper-cpu ]]; then
     done
     cp -R "$(dirname "$exe")/whisper-cpu" "$(dirname "$exe")/translate-cpu" "$dir/"
     mapfile -t -O "${#engines[@]}" engines < <(cd "$dir" && printf '%s\n' whisper-cpu/*.dll translate-cpu/*.dll)
-    # The GPU code, used when the graphics driver brings Vulkan.
+    # The GPU code, used when the graphics driver supports Vulkan.
     if [[ -d $(dirname "$exe")/whisper-gpu ]]; then
         cp -R "$(dirname "$exe")/whisper-gpu" "$(dirname "$exe")/translate-gpu" "$dir/"
         mapfile -t -O "${#engines[@]}" engines < <(cd "$dir" && printf '%s\n' whisper-gpu/*.dll translate-gpu/*.dll)
@@ -71,8 +71,7 @@ while (( ${#files[@]} )); do
         awk '/DLL Name:/ { sub(/\r$/, "", $3); print $3 }' | sort -fu > "$out/imports.txt"
     files=()
     while IFS= read -r lib; do
-        # The graphics driver installs Vulkan's loader. MSYS2's copy would take its place.
-        [[ "${lib,,}" == opengl32.dll || "${lib,,}" == vulkan-1.dll || -f "$dir/$lib" || ! -f "$bin/$lib" ]] && continue
+        [[ "${lib,,}" == opengl32.dll || -f "$dir/$lib" || ! -f "$bin/$lib" ]] && continue
         cp "$bin/$lib" "$dir/"
         files+=("$dir/$lib")
     done < "$out/imports.txt"

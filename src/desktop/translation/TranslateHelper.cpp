@@ -184,11 +184,20 @@ int run(const QJsonObject &job) {
     llama_backend_init();
     Session session;
     auto gpu = job["cpu"].toBool() ? nullptr : CpuBackend::gpu("translate");
+    bool fallback = false;
     if (!session.load(handle, gpu)) {
         if (!gpu || !session.load(handle, nullptr)) return fail("model");
         gpu = nullptr;
+        fallback = true;
     }
-    send({{"event", "ready"}, {"family", family}, {"backend", gpu ? WhisperProtocol::gpu : "cpu"}});
+    QJsonObject ready{{"event", "ready"}, {"family", family}, {"backend", gpu ? WhisperProtocol::gpu : "cpu"}};
+#ifdef PLAYER_GGML_VULKAN
+    // So Player doesn't try the GPU again for the next jobs.
+    if (fallback) ready["fallback"] = true;
+#else
+    (void)fallback;
+#endif
+    send(ready);
     const auto result = TranslationEngine::translate(cues, from, to, prompts,
         [&](const QString &query, int limit) { return session.generate(query, limit, open, close); },
         [](int n) { send({{"event", "progress"}, {"pass", 1}, {"percent", n}}); });

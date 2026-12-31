@@ -92,6 +92,18 @@ inline ggml_backend_dev_t gpu(const char *engine) {
     return ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU);
 }
 
+// Where a device is among the GPUs, as whisper.cpp counts them in its gpu_device.
+inline int gpuIndex(ggml_backend_dev_t device) {
+    int index = 0;
+    for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
+        const auto each = ggml_backend_dev_get(i);
+        if (each == device) return index;
+        const auto type = ggml_backend_dev_type(each);
+        if (type == GGML_BACKEND_DEVICE_TYPE_GPU || type == GGML_BACKEND_DEVICE_TYPE_IGPU) ++index;
+    }
+    return 0;
+}
+
 // For --version: "; GPU: " and the GPU the jobs would use, or none. Nothing where the GPU code is
 // built in, because finding Metal on a Mac can take half a minute.
 inline std::string gpuName(const char *engine) {

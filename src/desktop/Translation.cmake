@@ -33,5 +33,13 @@ ExternalProject_Add(translation-runtime
     INSTALL_COMMAND ""
     STEP_TARGETS configure)
 
-configure_file(translation/LICENSE.txt translate-LICENSE.txt COPYONLY)
+# With the GPU code, the engine also carries a shader compiler, whose notices come along.
+if(PLAYER_GGML_VULKAN)
+    file(READ translation/LICENSE.txt translate_license)
+    file(READ translation/gpu-LICENSE.txt translate_gpu_license)
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/translate-LICENSE.in" "${translate_license}\n${translate_gpu_license}")
+    configure_file("${CMAKE_CURRENT_BINARY_DIR}/translate-LICENSE.in" translate-LICENSE.txt COPYONLY)
+else()
+    configure_file(translation/LICENSE.txt translate-LICENSE.txt COPYONLY)
+endif()
 set(translation_notice "${CMAKE_CURRENT_BINARY_DIR}/translate-LICENSE.txt")

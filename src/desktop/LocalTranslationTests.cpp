@@ -324,6 +324,7 @@ int main(int argc, char **argv) {
     // Not a single line is there.
     CHECK(spoken("es", {{950, 1050, "en"}}, scenes).isEmpty() && knowing.error().contains("already in Spanish"));
     CHECK(spoken("es", {}, scenes).isEmpty() && !knowing.error().isEmpty());
+#ifdef PLAYER_GGML_VULKAN
     // A job that fails on the GPU runs once more on the processor, and the jobs after it start there.
     qputenv("PLAYER_TEST_TRANSLATE", "gpu");
     const auto tries = temp.filePath("tries");
@@ -331,6 +332,7 @@ int main(int argc, char **argv) {
     CHECK(run(english, "eng", "en") == "English 8" && knowing.error().isEmpty() && count == 1 && readFile(tries) == "gpu cpu ");
     CHECK(run(english, "eng", "en") == "English 8" && knowing.error().isEmpty() && readFile(tries) == "gpu cpu cpu ");
     qputenv("PLAYER_TEST_TRANSLATE", "normal");
+#endif
     models.remove("index");
     CHECK(models.resolve("index").path.isEmpty() && readFile(modelFile) == "fixture");
     return 0;

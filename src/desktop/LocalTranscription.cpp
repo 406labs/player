@@ -314,6 +314,10 @@ void LocalTranscription::decode() {
         const auto issue = error == "unsupported-language" ? languageIssue(job->modelId, result.language) : QString();
         undecided = error == "language";
         if (process->retryOnCpu(error)) {
+            // Nothing of the failed attempt carries over: its files, the bar and the time left.
+            for (const auto name : {"result.srt", "languages.json"}) QFile::remove(job->stage->filePath(name));
+            fraction = -1;
+            others = false;
             decode();
             return;
         }

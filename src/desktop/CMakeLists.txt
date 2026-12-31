@@ -71,6 +71,10 @@ include(Translation.cmake)
 include(Cld2.cmake)
 add_library(transcription-models STATIC TranscriptionModels.cpp ModelCatalog.cpp WhisperProcess.h ProcessPriority.cpp)
 target_link_libraries(transcription-models PUBLIC Qt6::Network media-process job-folder)
+# The helpers in this build may use the GPU through Vulkan, and Player retries what fails there.
+if(PLAYER_GGML_VULKAN)
+    target_compile_definitions(transcription-models PUBLIC PLAYER_GGML_VULKAN)
+endif()
 set_source_files_properties(ModelCatalog.cpp PROPERTIES COMPILE_DEFINITIONS "PLAYER_QT_VERSION=\"${PLAYER_QT_VERSION}\"")
 add_library(local-transcription STATIC LocalTranscription.cpp LocalTranslation.cpp TranslationCues.cpp SubtitleCreation.cpp SubtitleQueue.cpp SubtitleBatch.cpp
     SubtitleTurn.h SubtitleWork.h VideoTracks.cpp SystemMemory.cpp)
