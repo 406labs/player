@@ -190,24 +190,31 @@
             }
             if (!right) return false;
 
-            // The same for a jump right after another one, with a change of tracks in between. Player then sends the first
-            // jump again. In the last way mpv is late, so it gets that one and the second jump together.
+            // The same for a jump right after another one, with a change of tracks in between. mpv then gets the first jump
+            // again, together with the change. In the last ways mpv is late, so it gets that one and the second jump
+            // together. In one of them it's late from the start, so that the change could overtake the first jump.
             mpv_stream_cb_add_ro(player.handle(), "late", nullptr, [](void *, char *, mpv_stream_cb_info *file) -> int {
                 QThread::msleep(50);
                 file->read_fn = [](void *, char *, uint64_t) -> int64_t { return 0; };
                 file->close_fn = [](void *) {};
                 return 0;
             });
-            for (const QString way : {"at once", "interrupted", "late"}) for (int round = 0; round < 3 * rounds; ++round) {
+            const auto delay = [&] {
+                const char *file[] = {"load-input-conf", "late://", nullptr};
+                mpv_command_async(player.handle(), 0, file);
+            };
+            for (const QString way : {"at once", "interrupted", "late", "overtaken"}) for (int round = 0; round < 3 * rounds; ++round) {
                 if (!playOther(2) || !playOther(1)) return false;
                 const auto normal = interrupt(way == "interrupted");
-                if (way == "late") Playback::betweenRequests = [&] {
+                if (way == "late" || way == "overtaken") Playback::betweenRequests = [&, before = way == "overtaken"] {
                     ++interruptions;
-                    const char *file[] = {"load-input-conf", "late://", nullptr};
-                    mpv_command_async(player.handle(), 0, file);
+                    if (before) QThread::msleep(20);
+                    delay();
                 };
+                const bool first = player.audioTracks.at(0).toMap()["selected"].toBool();
+                if (way == "overtaken") delay();
                 player.seek(20.5);
-                player.chooseTrack(true, round % 2 ? 1 : 2);
+                player.chooseTrack(true, first ? 2 : 1);
                 player.seek(45.5);
                 QList<double> wrong;
                 bool there = false;
@@ -220,7 +227,8 @@
                     else if ((there || time > 5) && std::abs(time - 21) > .6 && !wrong.contains(time)) wrong << time;
                     return there && player.position > 45.6;
                 })) return false;
-                if (!wrong.isEmpty() || (way != "at once" && !interruptions)) {
+                // After the change and after each of the two drops. More would be a jump sent twice.
+                if (!wrong.isEmpty() || (way != "at once" && interruptions != 3)) {
                     qCritical() << "FAIL no picture from another place shows with a jump after a change of tracks" << way << wrong << interruptions;
                     return false;
                 }

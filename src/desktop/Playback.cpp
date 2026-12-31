@@ -574,9 +574,26 @@ bool Playback::selectTrack(bool audio, int id) {
     return false;
 }
 int Playback::switchTrack(const char *property, int id) {
+    const auto value = id ? QByteArray::number(id) : QByteArray("no");
     // A seek can follow before mpv reports the change.
     active->tracksSwitched = true;
-    return mpv_set_property_string(handle(), property, id ? QByteArray::number(id).constData() : "no");
+    int result = MPV_ERROR_UNINITIALIZED;
+    if (auto *reader = active->reader.get(); reader && seekWaits()) {
+        // mpv would begin that seek while it reads the file again, and go on at a later keyframe. So it takes the change
+        // and the seek as one. The change's answer comes in order, where a plain call would go ahead of the seek.
+        const bool sent = sendSeek(seekTarget, [&] {
+            const char *text = value.constData();
+            result = mpv_set_property_async(reader, 0, property, MPV_FORMAT_STRING, &text);
+        }) >= 0;
+        mpv_wait_async_requests(reader);
+        // The next list of tracks shows this change, whose seek is already sent.
+        if (result >= 0 && sent) active->selection.clear();
+    }
+    if (result < 0) {
+        result = mpv_set_property_string(handle(), property, value.constData());
+        if (betweenRequests) betweenRequests();
+    }
+    return result;
 }
 bool Playback::showsPicture() const {
     int64_t id = 0;
@@ -815,8 +832,8 @@ void Playback::readTracks(const mpv_node &tracks) {
     subtitleTracks = found.subtitles;
     if (!active->selection.isEmpty() && active->selection != found.selection) {
         active->tracksSwitched = true;
-        // The change can go ahead of a seek that mpv hasn't begun, so send that one again.
-        if (seekTimeout.isActive() && (seekState == SeekState::Sent || seekState == SeekState::Accepted)) sendSeek(seekTarget);
+        // mpv changed it by itself, maybe ahead of a seek that it hasn't begun, so send that one again.
+        if (seekWaits()) sendSeek(seekTarget);
     }
     active->selection = found.selection;
     // FFmpeg has a decoder for these, but it refused the track.
@@ -1156,15 +1173,18 @@ void Playback::seek(double seconds) {
 void Playback::skip(double seconds) {
     if (seconds != 0) seekTo(position + seconds, seconds > 0);
 }
-int Playback::sendSeek(double target) {
+bool Playback::seekWaits() const {
+    return seekTimeout.isActive() && (seekState == SeekState::Sent || seekState == SeekState::Accepted);
+}
+int Playback::sendSeek(double target, const std::function<void()> &change) {
     double sought = seekTime(target);
     const auto time = QByteArray::number(sought, 'g', 15);
     const char *args[] = {"seek", time.constData(), "absolute+exact", nullptr};
     // After a track change mpv reads the file again, up to where it was. A seek during that drops the picture's next
     // keyframe, so playback goes on at a later one, or at the end. On a network drive a seek can also return to what
-    // mpv read before the change, without the new track. So the first seek after a change starts afresh.
+    // mpv read before the change, without the new track. So a seek after a change starts afresh, until mpv has begun one.
     const char *drop[] = {"drop-buffers", nullptr};
-    const bool afresh = std::exchange(active->tracksSwitched, false);
+    const bool afresh = active->tracksSwitched;
     // mpv can wait for this thread to draw a picture before it answers, so don't wait for mpv.
     // It takes these requests in order, but a call that waits goes ahead of them.
     std::unique_lock<std::mutex> held;
@@ -1173,22 +1193,21 @@ int Playback::sendSeek(double target) {
         // and the seek as one. It then goes through its loop once before it seeks. That can fetch one picture, and mpv
         // needs two before it shows the first.
         held = active->requests->hold(holdReply);
+        if (change) {
+            change();
+            if (betweenRequests) betweenRequests();
+        }
         mpv_command_async(handle(), 0, drop);
-        active->dropped = true;
         if (betweenRequests) betweenRequests();
     }
     active->repeatPause();
     const auto reply = seekReply | uint64_t(++seekNumber) << seekShift;
     // On its way to the start it was given, or to an earlier seek, mpv holds a seek back until it has shown a picture, for
-    // up to 0.3 s. After dropped buffers, that picture can be from anywhere, also when this seek replaces the one they were
-    // dropped for. mpv never waits when its time is set.
-    const int result = active->dropped || active->startGiven
+    // up to 0.3 s. After dropped buffers, that picture can be from anywhere. mpv never waits when its time is set.
+    const int result = afresh || active->startGiven
         ? mpv_set_property_async(handle(), reply, "time-pos", MPV_FORMAT_DOUBLE, &sought)
         : mpv_command_async(handle(), reply, args);
-    if (result < 0) {
-        active->tracksSwitched = afresh;
-        return result;
-    }
+    if (result < 0) return result;
     seekState = SeekState::Sent;
     seekTarget = target;
     sentTo = sought;
@@ -1661,7 +1680,7 @@ int Playback::loadInto(Deck &deck, const QString &path, const QByteArray &option
     // mpv can keep an output from file to file, the null one included.
     reopenOutput(deck);
     deck.selection.clear();
-    deck.tracksSwitched = deck.dropped = false;
+    deck.tracksSwitched = false;
     deck.startGiven = start > 0;
     // Hold the new file until its selected tracks and timing are restored. Without the start, mpv would show the
     // file's first picture before it hears where to go.
@@ -2334,7 +2353,7 @@ void Playback::drain() {
         }
         if (event->event_id == MPV_EVENT_SEEK && seekState == SeekState::Accepted) {
             seekState = SeekState::Started;
-            deck.wentOn = deck.dropped = false;
+            deck.wentOn = deck.tracksSwitched = false;
             resumeIfWaiting();
         } else if (event->event_id == MPV_EVENT_SEEK && seekState != SeekState::Sent) {
             // Player didn't ask for this one. A time other than the length shows that mpv had another reason.

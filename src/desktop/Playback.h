@@ -178,7 +178,8 @@ public:
     Q_INVOKABLE void chooseFile();
     // The smoke test answers for the system's file dialog.
     std::function<QString()> mediaChooser;
-    // Runs between two requests that mpv has to take as one. Tests wait there, as a busy computer can.
+    // Runs after a track change and between two requests that mpv has to take as one. Tests wait there, as a busy
+    // computer can.
     static inline std::function<void()> betweenRequests;
     // Finds out whether dropping these opens media: one file that can be read, of a kind Player knows.
     Q_INVOKABLE void lookAtDragged(const QList<QUrl> &urls);
@@ -308,11 +309,9 @@ private:
         // No sound output opened, so mpv plays into its null output.
         bool outputLost = false;
         bool wantsNull = false;
-        // The tracks this player had selected last, and whether they have changed since its latest seek.
+        // The tracks this player had selected last, and whether they have changed since the last seek it began.
         QByteArray selection;
         bool tracksSwitched = false;
-        // It has dropped its buffers for a seek that it hasn't begun yet.
-        bool dropped = false;
         // mpv got the place to start from with the file, and hasn't settled there yet.
         bool startGiven = false;
     };
@@ -462,7 +461,10 @@ private:
     // the picture it wants drawn.
     enum class SeekState { Landed, Sent, Accepted, Started } seekState = SeekState::Landed;
     uint32_t seekNumber = 0;
-    int sendSeek(double target);
+    // Whether mpv may not have begun the latest seek yet.
+    bool seekWaits() const;
+    // A track change goes along with it.
+    int sendSeek(double target, const std::function<void()> &change = {});
     void seekAnswered(const mpv_event &event);
     void askForPosition();
     void askIfEnded(Deck &deck);
