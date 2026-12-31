@@ -184,6 +184,7 @@ private:
     // Since the job had something to show for it.
     QElapsedTimer ran;
     double wasted = 0;
+    void forget(double seconds);
     QVariantMap track(const QString &key) const;
     void learn(const QString &key, const QString &language);
     void relabel();

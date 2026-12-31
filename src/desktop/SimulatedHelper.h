@@ -55,7 +55,9 @@ int simulate() {
         CHECK(writeFile(report, lowPriority() ? "low" : "normal"));
     const auto digest = QCryptographicHash::hash(readFile(job["model"].toString()), QCryptographicHash::Sha256).toHex();
     const bool translate = job["action"] == "translate";
-    std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"%s\"}\n",
+    // A graphics driver that takes a while to start, then crashes.
+    const bool gpu = translate && mode == "gpu-translate" && !job["cpu"].toBool();
+    std::printf("{\"event\":\"ready\",\"backend\":\"%s\",\"family\":\"%s\"}\n", gpu ? "vulkan" : "cpu",
                 qPrintable(translate ? QStringLiteral("index") : job["family"].toString("turbo")));
     if (job["action"] == "probe") {
         if (mode == "wait-probe") QThread::sleep(beyondPatience);
@@ -66,6 +68,14 @@ int simulate() {
     if (const auto log = qEnvironmentVariable("PLAYER_TEST_LOG"); !log.isEmpty()) {
         QFile file(log);
         CHECK(file.open(QFile::Append) && file.write(translate ? "t" : "w") == 1);
+    }
+    if (gpu) {
+        std::fflush(stdout);
+        QThread::msleep(1000);
+        std::puts(R"({"event":"progress","pass":1,"percent":20})");
+        std::fflush(stdout);
+        QThread::msleep(300);
+        return 1;
     }
     std::puts(R"({"event":"progress","pass":1,"percent":20})");
     // The second line is in Spanish.

@@ -71,8 +71,8 @@ SubtitleCreation::SubtitleCreation(LocalTranscription &transcription, LocalTrans
     setTurn(turn);
     connect(&transcription, &LocalTranscription::changed, this, &SubtitleCreation::check);
     connect(&translation, &LocalTranslation::changed, this, &SubtitleCreation::check);
-    connect(&transcription, &LocalTranscription::retried, this, [this](double seconds) { if (ran.isValid()) wasted += seconds; });
-    connect(&translation, &LocalTranslation::retried, this, [this](double seconds) { if (ran.isValid()) wasted += seconds; });
+    connect(&transcription, &LocalTranscription::retried, this, [this](double seconds) { forget(seconds); });
+    connect(&translation, &LocalTranslation::retried, this, [this](double seconds) { forget(seconds); });
     for (auto *models : {&speech, &translators}) {
         connect(models, &TranscriptionModels::changed, this, &SubtitleCreation::check);
         connect(models, &TranscriptionModels::transferred, this, &SubtitleCreation::check);
@@ -544,6 +544,11 @@ void SubtitleCreation::begin(Step step) {
     job->step = step;
     since = -1;
     emit changed();
+}
+
+// A failed attempt may have started before the clock did, when the helper took a while to show progress.
+void SubtitleCreation::forget(double seconds) {
+    if (ran.isValid()) wasted += std::min(seconds, ran.elapsed() / 1000. - wasted);
 }
 
 void SubtitleCreation::check() {
