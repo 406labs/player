@@ -180,6 +180,17 @@ FocusScope {
     readonly property bool editingMedia: syncOpen || clips.editing
     readonly property real drawerInset: Math.max((wave.item?.height ?? 0) * syncMotion.progress, (clipDrawer.item?.height ?? 0) * clipMotion.progress)
     readonly property real editProgress: Math.max(side.progress, syncMotion.progress, clipMotion.progress)
+    // mpv sizes text by the height of the window, black bars included. A panel can cover those bars or make the picture
+    // narrower, so text goes by the picture from when one starts to move until all are gone. Then this is what the bars
+    // add without panels, so the size is the same at both ends and mpv never has to change it together with the picture.
+    Binding {
+        target: playback; property: "textScale"
+        value: {
+            if (Math.max(root.editProgress, episodeMotion.progress) === 0) return 0
+            const height = root.height - (rail.floating || root.miniPlayer ? 0 : rail.heightAt(root.width))
+            return Math.max(1, height * playback.videoAspect / Math.max(1, root.width))
+        }
+    }
     onSyncOpenChanged: subtitleSync.setActive(syncOpen)
     function closeSync() {
         side.opened = false

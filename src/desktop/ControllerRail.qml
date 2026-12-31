@@ -12,7 +12,7 @@ Rectangle {
     readonly property int gap: compact ? 0 : options.gap
     readonly property int toolCount: [options.volume,options.audio,options.cc,options.pip,options.full].filter(Boolean).length
     readonly property int toolsWidth: toolCount * side + Math.max(0, toolCount - 1) * gap
-    readonly property bool stacked: !compact && (options.arrangement === 1 || width < transport.width + toolsWidth + 180)
+    readonly property bool stacked: stacks(width)
     readonly property bool overflow: !compact && toolCount > 0 && width < transport.width + toolsWidth + 40
     readonly property bool dragging: strip.dragging
     readonly property alias episodesControl: episodesButton
@@ -20,7 +20,14 @@ Rectangle {
     // for them. The episodes pane and full screen need the full window, so they stay off.
     function fits(minimum) { return !compact || width >= minimum }
     function clock(t) { return strip.clock(t) }
-    height: compact ? 48 : Math.max(options.height, side + (stacked ? 46 : 16))
+    // How the buttons fit another width, such as the one without a panel beside them.
+    function buttonSpacing(available) { return Math.min(gap, Math.max(0, (available - 36 - 7 * side) / 5)) }
+    function stacks(available) {
+        const wider = (transport.visibleChildren.length - 1) * (buttonSpacing(available) - transport.spacing)
+        return !compact && (options.arrangement === 1 || available < transport.width + wider + toolsWidth + 180)
+    }
+    function heightAt(available) { return compact ? 48 : Math.max(options.height, side + (stacks(available) ? 46 : 16)) }
+    height: heightAt(width)
     color: compact ? Qt.rgba(ui.background.r,ui.background.g,ui.background.b,.86) : ui.background
     Rectangle { width: parent.width; height: 1; color: ui.border }
     // The bar can float over the picture, where the wheel changes the volume. Keep it here.
@@ -38,7 +45,7 @@ Rectangle {
     Row {
         id: transport
         x: 10
-        spacing: Math.min(rail.gap, Math.max(0, (rail.width - 36 - 7 * rail.side) / 5))
+        spacing: rail.buttonSpacing(rail.width)
         y: (rail.height - height + (rail.stacked ? 30 : 0)) / 2
         height: rail.side + 6
         ControlButton {

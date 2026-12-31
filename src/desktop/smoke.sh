@@ -505,6 +505,18 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     PLAYER_QT_CONTINUE_TEST=$(native "$tmp/First picture") "$binary" --headless "$tmp/Episode 2.mkv"
     # Files that somebody paused stay at their end until play, however busy the window is.
     PLAYER_QT_PAUSED_END_TEST=$(native "$tmp/Jumps/Whole") "$binary" --headless "$tmp/Episode 2.mkv"
+    # The size of the text next to the picture, with every panel and three shapes of video, and in saved pictures. The
+    # noise makes a picture take longer to save.
+    mkdir "$tmp/Sizes"
+    for video in "Wide 1912x800" "Standard 640x360" "Narrow 480x360" "Styled 956x400"; do
+        name=${video% *}
+        ffmpeg -nostdin -loglevel error -f lavfi -i "color=0x204080:size=${video#* }:rate=5:duration=30,noise=alls=20" \
+            -f lavfi -i 'sine=f=300:d=30' -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac "$tmp/Sizes/$name.mkv"
+        printf '1\n00:00:00,000 --> 00:00:30,000\nI see the line as usual\n' > "$tmp/Sizes/$name.srt"
+    done
+    ffmpeg -nostdin -loglevel error -i "$tmp/Sizes/Styled.srt" "$tmp/Sizes/Styled.ass"
+    rm "$tmp/Sizes/Styled.srt"
+    PLAYER_QT_SUBTITLE_SIZE_TEST=$(native "$tmp/Sizes") "$binary" --headless "$tmp/Episode 2.mkv"
 fi
 if [ -n "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     "$binary" --headless --soak "$PLAYER_QT_SOAK_SECONDS" "$tmp/Episode 2.mkv"

@@ -553,6 +553,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "PausedEndChecks.inc"
             return true;
         }
+        if (qEnvironmentVariableIsSet("PLAYER_QT_SUBTITLE_SIZE_TEST")) {
+#include "SubtitleSizeChecks.inc"
+            return true;
+        }
         if (qEnvironmentVariableIsSet("PLAYER_QT_TRANSLATION_TEST")) {
 #include "TranslationChecks.inc"
             return true;
