@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
                           QString::fromUtf8(child.readAllStandardOutput()).trimmed(),
                           QString::fromUtf8(child.readAllStandardError())};
     };
-    static const QRegularExpression named(R"(^Player Whisper .+ \(CPU: ([A-Z0-9_ ]+)\)$)");
+    static const QRegularExpression named(R"(^Player Whisper .+ \(CPU: ([A-Z0-9_ ]+)(; GPU: .+)?\)$)");
     const auto [code, printed, problem] = version(helper);
     CHECK(code == 0 && named.match(printed).hasMatch());
 
@@ -110,12 +110,24 @@ int main(int argc, char **argv) {
     // faster variant loaded.
     if ((detect() & Haswell) == Haswell) CHECK(named.match(printed).captured(1).split(' ').contains("AVX2"));
 #endif
+#ifdef PLAYER_GGML_VULKAN
+    // The GPU code is one more library. Without it the jobs stay on the processor.
+#ifdef Q_OS_WIN
+    CHECK(QFile::exists(built.filePath("whisper-gpu/ggml-vulkan.dll")));
+#else
+    CHECK(QFile::exists(built.filePath("whisper-gpu/libggml-vulkan.so")));
+#endif
+    CHECK(named.match(baseOut).captured(2) == "; GPU: none");
+#endif
     CHECK(probe("bad json\n", "request"));
     CHECK(probe(R"({"action":"probe","model":"missing.bin"})", "model"));
     QFile bad(dir.filePath("invalid.bin"));
     CHECK(bad.open(QFile::WriteOnly) && bad.write("not a model") > 0);
     bad.close();
     CHECK(probe(R"({"action":"probe","model":"invalid.bin"})", "model"));
+    WhisperProtocol::Reader ready;
+    CHECK(ready.feed(QByteArray(R"({"event":"ready","family":"base","backend":")") + WhisperProtocol::gpu + "\"}\n"));
+    CHECK(!WhisperProtocol::Reader().feed(R"({"event":"ready","family":"base","backend":"other"})" "\n"));
     WhisperProtocol::Reader reader;
     CHECK(reader.feed("{\"event\":\"prog") && !reader.finished());
     CHECK(reader.feed("ress\",\"pass\":1,\"percent\":25}\n") && reader.percent == 25 && reader.pass == 1);

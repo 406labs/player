@@ -101,7 +101,8 @@ jobs:
                 libmpv-dev libchromaprint-dev libssl-dev ffmpeg libavformat-dev libavcodec-dev libswscale-dev libswresample-dev qt6-qpa-plugins \
                 qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
                 qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
-                libgl1-mesa-dri libxcb-cursor0 xvfb xauth fonts-dejavu-core fonts-noto-cjk dbus-daemon dpkg-dev file
+                libgl1-mesa-dri libxcb-cursor0 xvfb xauth fonts-dejavu-core fonts-noto-cjk dbus-daemon dpkg-dev file \
+                libvulkan-dev glslc spirv-headers
               ccache --zero-stats
               bash qualify.sh build preview -DPLAYER_DEV_BUILD=OFF
               ccache --show-stats
@@ -162,6 +163,7 @@ jobs:
           pacboy: >-
             clang:p llvm:p cmake:p ninja:p ccache:p qt6-declarative:p qt6-svg:p
             mpv:p ffmpeg:p chromaprint:p mesa:p openssl:p
+            vulkan-headers:p vulkan-loader:p shaderc:p spirv-headers:p
       - name: Remove the failed MSYS2 installation
         if: steps.msys2.outcome == 'failure'
         shell: pwsh

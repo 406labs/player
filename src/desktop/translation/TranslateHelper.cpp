@@ -1,5 +1,6 @@
 #include "TranslationEngine.h"
 #include "../CpuBackend.h"
+#include "../WhisperProtocol.h"
 #include <llama.h>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -65,16 +66,16 @@ struct Session {
     Owner<llama_context, llama_free> context{nullptr, llama_free};
     Owner<llama_batch_ext, llama_batch_ext_free> batch{nullptr, llama_batch_ext_free};
 
-    bool load(FILE *file, bool metal) {
+    bool load(FILE *file, ggml_backend_dev_t gpu) {
         std::rewind(file);
         batch.reset();
         context.reset();
         model.reset();
         auto params = llama_model_default_params();
         // Zero offloaded layers alone still initializes registered GPU backends.
-        static ggml_backend_dev_t cpuOnly[] = {nullptr};
-        if (!metal) params.devices = cpuOnly;
-        params.n_gpu_layers = metal ? 99 : 0;
+        ggml_backend_dev_t devices[] = {gpu, nullptr};
+        params.devices = devices;
+        params.n_gpu_layers = gpu ? 99 : 0;
         model.reset(llama_model_load_from_file_ptr(file, params));
         if (!model) return false;
         auto cp = llama_context_default_params();
@@ -182,15 +183,12 @@ int run(const QJsonObject &job) {
     }
     llama_backend_init();
     Session session;
-    bool metal = false;
-#ifdef Q_OS_MACOS
-    metal = !job["cpu"].toBool() && llama_supports_gpu_offload();
-#endif
-    if (!session.load(handle, metal)) {
-        if (!metal || !session.load(handle, false)) return fail("model");
-        metal = false;
+    auto gpu = job["cpu"].toBool() ? nullptr : CpuBackend::gpu("translate");
+    if (!session.load(handle, gpu)) {
+        if (!gpu || !session.load(handle, nullptr)) return fail("model");
+        gpu = nullptr;
     }
-    send({{"event", "ready"}, {"family", family}, {"backend", metal ? "metal" : "cpu"}});
+    send({{"event", "ready"}, {"family", family}, {"backend", gpu ? WhisperProtocol::gpu : "cpu"}});
     const auto result = TranslationEngine::translate(cues, from, to, prompts,
         [&](const QString &query, int limit) { return session.generate(query, limit, open, close); },
         [](int n) { send({{"event", "progress"}, {"pass", 1}, {"percent", n}}); });
@@ -214,7 +212,8 @@ int main(int argc, char **argv) {
         return version ? 1 : fail("missing");
     }
     if (version) {
-        std::printf("Player Translate llama.cpp 1.2.0 (CPU: %s)\n", CpuBackend::features().c_str());
+        std::printf("Player Translate llama.cpp 1.2.0 (CPU: %s%s)\n", CpuBackend::features().c_str(),
+                    CpuBackend::gpuName("translate").c_str());
         return 0;
     }
     if (!qEnvironmentVariableIsSet("PLAYER_TRANSLATE_DEBUG"))

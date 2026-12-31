@@ -18,18 +18,27 @@ inline QString &searched() {
     return folder;
 }
 
-inline bool load(const char *engine) {
 #ifdef PLAYER_GGML_VARIANTS
-    // Only the folder that ships with this helper, never one named by the environment, so
-    // unrelated code can't load and a broken install shows as one.
-    const QString name = QString::fromLatin1(engine) + "-cpu";
+// Only the folders that ship with this helper, never one named by the environment, so unrelated
+// code can't load and a broken install shows as one: the build folder, or on Linux an installed
+// package's engines folder.
+inline QStringList folders(const char *engine, const char *kind) {
+    const QString name = QString::fromLatin1(engine) + '-' + QLatin1String(kind);
     const QDir here(QCoreApplication::applicationDirPath());
 #ifdef Q_OS_WIN
-    const QStringList folders{here.filePath(name)};
+    return {here.filePath(name)};
+#else
+    return {here.filePath(name), here.filePath("../lib/player/engines/" + name)};
+#endif
+}
+#endif
+
+inline bool load(const char *engine) {
+#ifdef PLAYER_GGML_VARIANTS
+    const auto folders = CpuBackend::folders(engine, "cpu");
+#ifdef Q_OS_WIN
     const QString prefix = "ggml-cpu-", suffix = ".dll";
 #else
-    // The build folder, or an installed package's engines folder.
-    const QStringList folders{here.filePath(name), here.filePath("../lib/player/engines/" + name)};
     const QString prefix = "libggml-cpu-", suffix = ".so";
 #endif
     searched() = QDir::cleanPath(folders.first());
@@ -56,6 +65,42 @@ inline bool load(const char *engine) {
     // take half a minute, so leave that to the jobs that use it.
     (void)engine;
     return true;
+#endif
+}
+
+// On Windows and Linux the GPU code is one more library, which needs the Vulkan driver. Without
+// the driver, or a GPU it can use, it doesn't load and the jobs stay on the CPU. Only jobs call
+// this, because finding the GPU can take a moment. Returns the GPU to use, or none.
+inline ggml_backend_dev_t gpu(const char *engine) {
+#ifdef PLAYER_GGML_VULKAN
+#ifdef Q_OS_WIN
+    const QString file = "ggml-vulkan.dll";
+#else
+    const QString file = "libggml-vulkan.so";
+#endif
+    for (const auto &folder : folders(engine, "gpu")) {
+        const QDir dir(folder);
+        if (!dir.exists(file)) continue;
+        ggml_backend_load(QDir::toNativeSeparators(dir.filePath(file)).toUtf8().constData());
+        break;
+    }
+#else
+    (void)engine;
+#endif
+    // A dedicated card before the one built into the processor.
+    if (const auto device = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU)) return device;
+    return ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU);
+}
+
+// For --version: "; GPU: " and the GPU the jobs would use, or none. Nothing where the GPU code is
+// built in, because finding Metal on a Mac can take half a minute.
+inline std::string gpuName(const char *engine) {
+#ifdef PLAYER_GGML_VULKAN
+    const auto device = gpu(engine);
+    return std::string("; GPU: ") + (device ? ggml_backend_dev_description(device) : "none");
+#else
+    (void)engine;
+    return {};
 #endif
 }
 

@@ -473,11 +473,8 @@ int run(const QJsonObject &job) {
     params.flash_attn = false;
     params.dtw_token_timestamps = !probe;
     params.dtw_aheads_preset = model->alignment;
-    params.use_gpu = false;
-#ifdef Q_OS_MACOS
-    params.use_gpu = !probe && !job["cpu"].toBool() &&
-        (ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU) || ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU));
-#endif
+    // Checking a model doesn't need the GPU, and finding one takes a moment.
+    params.use_gpu = !probe && !job["cpu"].toBool() && CpuBackend::gpu("whisper");
     auto loader = file.loader();
     Context ctx(whisper_init_with_params_no_state(&loader, params), whisper_free);
     if (!ctx && !file.incomplete && params.use_gpu && file.seek(0)) {
@@ -485,7 +482,7 @@ int run(const QJsonObject &job) {
         ctx.reset(whisper_init_with_params_no_state(&loader, params));
     }
     if (!ctx || file.incomplete || !whisper_is_multilingual(ctx.get())) return fail("model");
-    send({{"event", "ready"}, {"family", model->family}, {"backend", params.use_gpu ? "metal" : "cpu"}});
+    send({{"event", "ready"}, {"family", model->family}, {"backend", params.use_gpu ? WhisperProtocol::gpu : "cpu"}});
     if (!probe) return transcribe(ctx.get(), language, job);
     send({{"event", "done"}, {"digest", QString::fromLatin1(digest)}});
     return 0;
@@ -500,7 +497,8 @@ int main(int argc, char **argv) {
         return version ? 1 : fail("missing");
     }
     if (version) {
-        std::printf("Player Whisper %s (CPU: %s)\n", whisper_version(), CpuBackend::features().c_str());
+        std::printf("Player Whisper %s (CPU: %s%s)\n", whisper_version(), CpuBackend::features().c_str(),
+                    CpuBackend::gpuName("whisper").c_str());
         return 0;
     }
     whisper_log_set([](ggml_log_level, const char *, void *) {}, nullptr);

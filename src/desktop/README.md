@@ -80,6 +80,8 @@ See [release qualification](BETA.md#packaging-updates) for packaging. The defaul
 
 The build fetches pinned [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and [llama.cpp](https://github.com/ggml-org/llama.cpp) source archives and checks their SHA-256 digests. For an offline build, supply `-DFETCHCONTENT_SOURCE_DIR_WHISPERCPP=/absolute/path/to/whisper.cpp` and `-DFETCHCONTENT_SOURCE_DIR_LLAMACPP=/absolute/path/to/llama.cpp` with the revisions in [Whisper.cmake](Whisper.cmake) and [translation/CMakeLists.txt](translation/CMakeLists.txt). The two helpers build separately because the engines use different versions of ggml. The build downloads no model weights.
 
+On x86-64 Linux and Windows both helpers also build their GPU code for Vulkan, which needs the Vulkan headers and loader, SPIRV-Headers and `glslc` from Shaderc. On Ubuntu that's `libvulkan-dev spirv-headers glslc`, and in MSYS2 `vulkan-headers vulkan-loader spirv-headers shaderc`. llama.cpp also downloads and builds its own pinned Shaderc. To build without the GPU code, pass `-DPLAYER_GGML_VULKAN=OFF`.
+
 On Linux and Windows the translation helper uses OpenSSL 3 or newer when its development files are available, to speed up SHA-256 verification of large models. Other builds use Qt for the same check.
 
 From the repository root, with CMake, a C++17 compiler, Qt 6.4+ Quick, Network, Concurrent, OpenGL and Widgets development files, libchromaprint, libmpv (mpv 0.38 or later), and both ffmpeg and ffprobe (FFmpeg 7.0 or later) on PATH, run

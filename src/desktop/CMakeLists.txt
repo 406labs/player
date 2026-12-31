@@ -425,6 +425,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         install(FILES ${engine_libraries} DESTINATION lib/player/engines)
         install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/whisper-cpu" "${CMAKE_CURRENT_BINARY_DIR}/translate-cpu"
             DESTINATION lib/player/engines)
+        if(PLAYER_GGML_VULKAN)
+            # Without the Vulkan loader the GPU libraries don't load and the CPU does the work.
+            install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/whisper-gpu" "${CMAKE_CURRENT_BINARY_DIR}/translate-gpu"
+                DESTINATION lib/player/engines)
+        endif()
         # The translation helper is copied as a plain file, so swap its build paths, Qt's among
         # them, for the package's own.
         install(CODE [=[file(RPATH_SET FILE "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin/player-translate"

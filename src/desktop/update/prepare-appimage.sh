@@ -49,6 +49,19 @@ nv_codec_headers=12.1.14.0
 nv_codec_headers_sha256=62b30ab37e4e9be0d0c5b37b8fee4b094e38e570984d56e1135a6b6c2c164c9f
 libva=2.24.1
 libva_sha256=eec6050b52876f229bd35e9df17cd31a06785e18e6f7990c445b584628483d67
+# On x86_64 whisper.cpp's GPU code needs newer Vulkan headers than 22.04's, and glslc, which
+# 22.04 lacks, compiles its shaders. Both are for the build only. llama.cpp's GPU code pins the
+# same Shaderc, glslang, SPIRV-Tools and SPIRV-Headers.
+vulkan_headers=1.4.341
+vulkan_headers_sha256=8876aad926b2e72bdefddc34885472d5332e2d20aa3ed57313466f0bc982cf3f
+shaderc=b64fd42c4a2a9d501c47aca5d3571f7673a5e9cc
+shaderc_sha256=b0f73c2f50df5f24e78fae6d04f1e95131c65ea3ea13fd8998a317a5d632a51f
+glslang=e1b562a8bed273a02f30b59b66a5d499793cede5
+glslang_sha256=907174a24713c6202c146f164bf81783f1fbc79c8cb821a30f18f159eb980312
+spirv_tools=ef96ed763b43b59b33b31b362f09a02b729fa1c9
+spirv_tools_sha256=82c62146083fd558735a3171cf97cfc47903ca7d368482e87f94bd44883c0f00
+spirv_headers=04fd3caa1e8267e4d95c806cad901181728e1006
+spirv_headers_sha256=392f4801409aad9c4f1b77745f179952fd6264e4c8bd0fc1bc45dfa6807bf6d0
 linuxdeploy=1-alpha-20251107-1
 runtime=20251108
 case "$(uname -m)" in
@@ -137,6 +150,13 @@ fetch wayland.tar.xz "$freedesktop/wayland/wayland/-/releases/$wayland/downloads
 fetch wayland-protocols.tar.xz "$freedesktop/wayland/wayland-protocols/-/releases/$wayland_protocols/downloads/wayland-protocols-$wayland_protocols.tar.xz" $wayland_protocols_sha256
 fetch nv-codec-headers.tar.gz "$github/FFmpeg/nv-codec-headers/releases/download/n$nv_codec_headers/nv-codec-headers-$nv_codec_headers.tar.gz" $nv_codec_headers_sha256
 fetch libva.tar.bz2 "$github/intel/libva/releases/download/$libva/libva-$libva.tar.bz2" $libva_sha256
+if [[ $arch == x86_64 ]]; then
+    fetch vulkan-headers.tar.gz "$github/KhronosGroup/Vulkan-Headers/archive/refs/tags/v$vulkan_headers.tar.gz" $vulkan_headers_sha256
+    fetch shaderc.tar.gz "https://codeload.github.com/google/shaderc/tar.gz/$shaderc" $shaderc_sha256
+    fetch glslang.tar.gz "https://codeload.github.com/KhronosGroup/glslang/tar.gz/$glslang" $glslang_sha256
+    fetch spirv-tools.tar.gz "https://codeload.github.com/KhronosGroup/SPIRV-Tools/tar.gz/$spirv_tools" $spirv_tools_sha256
+    fetch spirv-headers.tar.gz "https://codeload.github.com/KhronosGroup/SPIRV-Headers/tar.gz/$spirv_headers" $spirv_headers_sha256
+fi
 download linuxdeploy "$github/linuxdeploy/linuxdeploy/releases/download/$linuxdeploy/linuxdeploy-$(uname -m).AppImage" "$linuxdeploy_sha256"
 download runtime "$github/AppImage/type2-runtime/releases/download/$runtime/runtime-$(uname -m)" "$runtime_sha256"
 chmod +x "$work/linuxdeploy"
@@ -182,6 +202,19 @@ if [[ ! -e $built ]]; then
         -Ddocumentation=false -Ddtd_validation=false -Dtests=false
     build wayland-protocols "$work/wayland-protocols-$wayland_protocols" --prefix "$headers" -Dtests=false
     make -C "$work/nv-codec-headers-$nv_codec_headers" install PREFIX="$headers"
+    if [[ $arch == x86_64 ]]; then
+        build_cmake vulkan-headers "$work/Vulkan-Headers-$vulkan_headers" "-DCMAKE_INSTALL_PREFIX=$headers"
+        build_cmake spirv-headers "$work/SPIRV-Headers-$spirv_headers" "-DCMAKE_INSTALL_PREFIX=$headers" -DSPIRV_HEADERS_ENABLE_TESTS=OFF
+        shaderc_source=$work/shaderc-$shaderc
+        cp -R "$work/glslang-$glslang" "$shaderc_source/third_party/glslang"
+        cp -R "$work/SPIRV-Tools-$spirv_tools" "$shaderc_source/third_party/spirv-tools"
+        cp -R "$work/SPIRV-Headers-$spirv_headers" "$shaderc_source/third_party/spirv-headers"
+        cmake -S "$shaderc_source" -B "$work/build-shaderc" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DSHADERC_SKIP_TESTS=ON -DSHADERC_SKIP_EXAMPLES=ON -DSHADERC_SKIP_INSTALL=ON -DSHADERC_SKIP_COPYRIGHT_CHECK=ON \
+            -DSHADERC_ENABLE_WERROR_COMPILE=OFF -DSPIRV_SKIP_TESTS=ON -DSPIRV_SKIP_EXECUTABLES=ON -DENABLE_GLSLANG_BINARIES=OFF
+        cmake --build "$work/build-shaderc" --target glslc_exe
+        install -D "$work/build-shaderc/glslc/glslc" "$headers/bin/glslc"
+    fi
     build libdisplay-info "$work/libdisplay-info-$libdisplay_info" --prefix "$deps"
     # libva loads video drivers no newer than itself, and they come from the user's distribution.
     # Look where Debian, Fedora, openSUSE and Arch keep them.
@@ -249,7 +282,7 @@ if [[ -n ${APPIMAGE_CCACHE:-} ]]; then
     launcher=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
     ccache --zero-stats
 fi
-cmake -S "$here" -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$qtdir;$deps" \
+cmake -S "$here" -B "$build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON "-DCMAKE_PREFIX_PATH=$qtdir;$deps;$headers" \
     "${player_compiler[@]}" "${launcher[@]}" "$@"
 cmake --build "$build" --parallel "$jobs"
 if [[ -n ${APPIMAGE_CCACHE:-} ]]; then ccache --show-stats; fi
@@ -267,6 +300,11 @@ if [[ -d $build/whisper-cpu ]]; then
     cp -R "$build/whisper-cpu" "$build/translate-cpu" "$engines/"
     engine_cpu=(--deploy-deps-only "$engines" --deploy-deps-only "$engines/whisper-cpu"
                 --deploy-deps-only "$engines/translate-cpu")
+    # The GPU code needs only the engines' libraries and the system's Vulkan loader, which has
+    # to match the system's graphics drivers. So its dependencies aren't deployed.
+    if [[ -d $build/whisper-gpu ]]; then
+        cp -R "$build/whisper-gpu" "$build/translate-gpu" "$engines/"
+    fi
 fi
 # The build generates the launcher, which names a build made from source Player Dev.
 entry=("$build"/launcher/*.desktop)

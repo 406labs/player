@@ -76,6 +76,8 @@ private:
     void stop(const QString &reason = {});
     void prepare();
     void translate(const QByteArray &source);
+    // Starts the helper on the cues written to input. Again on the processor if the GPU failed.
+    void run(const QString &input);
     // Sets the language of the text. False if there's nothing to translate, or no telling.
     bool identify();
     void finish();

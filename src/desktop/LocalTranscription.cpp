@@ -313,6 +313,10 @@ void LocalTranscription::decode() {
         const auto result = process->events;
         const auto issue = error == "unsupported-language" ? languageIssue(job->modelId, result.language) : QString();
         undecided = error == "language";
+        if (process->retryOnCpu(error)) {
+            decode();
+            return;
+        }
         if (!error.isEmpty()) { stop(issue.isEmpty() ? helperFailure(error, result.language) : issue); return; }
         check([this, result] {
             if (result.family != models.find(job->modelId)->family || !TranscriptionLanguage::codes().contains(result.language) ||

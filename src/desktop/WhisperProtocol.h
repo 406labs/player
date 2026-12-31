@@ -18,6 +18,13 @@ inline QString executable(const QString &name = QStringLiteral("player-whisper")
 #endif
 }
 
+// What the helpers report when the graphics processor does the work.
+#ifdef Q_OS_MACOS
+inline constexpr char gpu[] = "metal";
+#else
+inline constexpr char gpu[] = "vulkan";
+#endif
+
 // Only status crosses the pipe. Audio and subtitles stay in the private job directory.
 struct Reader {
     QByteArray pending;
@@ -61,7 +68,7 @@ struct Reader {
             } else if (type == "ready") {
                 family = message["family"].toString();
                 backend = message["backend"].toString();
-                if (family.isEmpty() || (backend != "cpu" && backend != "metal")) return false;
+                if (family.isEmpty() || (backend != "cpu" && backend != gpu)) return false;
             } else if (type == "error") {
                 error = message["reason"].toString();
                 language = message["likely"].toString();

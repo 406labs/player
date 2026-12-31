@@ -2,6 +2,7 @@
 #include "CrashedJob.h"
 #include "TestWait.h"
 #include "TranscriptionLanguage.h"
+#include "WhisperProtocol.h"
 #include <QCoreApplication>
 #include <QDebug>
 #include <QFileInfo>
@@ -15,6 +16,7 @@
 #include <QThread>
 #include <QTime>
 #include <QtEndian>
+#include <cstdlib>
 
 #define CHECK(test) do { if (!(test)) { qCritical("Failure at %d: %s", __LINE__, #test); return 1; } } while (0)
 
@@ -58,6 +60,17 @@ int simulateHelper() {
     CHECK(input.open(stdin, QFile::ReadOnly));
     const auto request = QJsonDocument::fromJson(input.readAll()).object();
     const bool detector = request["detector"].toBool();
+    // Fails on the GPU and works on the processor. The file lists where each try ran.
+    if (const auto tries = qEnvironmentVariable("PLAYER_TEST_GPU"); !tries.isEmpty() && request["action"] == "transcribe") {
+        QFile list(tries);
+        CHECK(list.open(QFile::Append) && list.write(request["cpu"].toBool() ? "cpu " : "gpu ") == 4);
+        list.close();
+        if (!request["cpu"].toBool()) {
+            std::printf("{\"event\":\"ready\",\"backend\":\"%s\",\"family\":\"base\"}\n", WhisperProtocol::gpu);
+            std::fflush(stdout);
+            std::_Exit(1);
+        }
+    }
     std::printf("{\"event\":\"ready\",\"backend\":\"cpu\",\"family\":\"%s\"}\n", detector ? "silero" : "base");
     if (request["action"] == "probe") {
         const auto verified = detector ? request["digest"].toString().toLatin1() : digest;
@@ -250,8 +263,14 @@ int main(int argc, char **argv) {
     qunsetenv("PLAYER_TEST_EXIT");
     japanese["lang"] = "eng";
     task.setSource(video, true, 2, {japanese});
+    // A job that fails on the GPU runs once more on the processor.
+    const auto tries = dir.filePath("tries");
+    qputenv("PLAYER_TEST_GPU", tries.toUtf8());
     task.start("base", false, "ja");
     CHECK(until(idle) && task.error().isEmpty() && successes == 1 && selected);
+    QFile triesFile(tries);
+    CHECK(triesFile.open(QFile::ReadOnly) && triesFile.readAll() == "gpu cpu ");
+    qunsetenv("PLAYER_TEST_GPU");
     const auto cached = task.resultPath();
     CHECK(QFile::exists(cached) && !task.saved());
     qputenv("PLAYER_TEST_EXIT", "1");
