@@ -99,7 +99,8 @@ void Navigation::chapter(int direction) {
 }
 void Navigation::frame(int direction) {
     if (!player.loaded || !player.hasVideo || player.scrubbing || player.holding) return;
-    if (!player.paused && player.setPaused(true) < 0) return;
+    // Also while paused, or the steps mpv has yet to show would add up while the key is held.
+    if (player.setPaused(true) < 0) return;
     player.cancelScrubAndSeek();
     player.clearCompletion();
     player.paused = true;
