@@ -193,9 +193,10 @@
             player.togglePause();
             if (!returns("a jump followed by a pause", 9.9, 11, true)) return false;
             // A loop that waits for its end stays, and one the jump leaves is gone, as after any other jump.
-            // Nobody presses L and jumps in the same moment, but on a slow machine these lines would.
-            if (!play(cut, 10) || !loopKey() || !player.abLoop.pending() ||
-                !until("playback passes the start of the loop", [&] { return player.position > player.abLoop.start(); })) return false;
+            // L reads the exact time, which is ahead of the last one mpv reported when the window was busy.
+            if (!play(cut, 10)) return false;
+            QThread::msleep(150);
+            if (!loopKey() || !player.abLoop.pending()) return false;
             player.seek(32);
             if (!returns("a jump during a loop without an end", 10, 13, false)) return false;
             if (!player.abLoop.pending() || !loopKey() || !player.abLoop.looping()) {
