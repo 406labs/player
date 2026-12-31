@@ -258,6 +258,15 @@ ctest --test-dir "$build" --output-on-failure --parallel "$jobs"
 app=$work/AppDir
 mkdir -p "$app/usr/bin" "$app/usr/plugins" "$app/usr/qml" "$app/usr/share/player"
 cp "$build/player" "$build/player-whisper" "$build/player-translate" "$deps/bin/ffmpeg" "$deps/bin/ffprobe" "$(command -v secret-tool)" "$app/usr/bin/"
+# On x86-64 each engine brings its ggml libraries and one CPU variant per instruction level.
+engine_cpu=()
+if [[ -d $build/whisper-cpu ]]; then
+    mkdir -p "$app/usr/lib/player"
+    cp "$build"/lib{whisper,whisper-ggml,whisper-ggml-base,llama,translate-ggml,translate-ggml-base}.so "$app/usr/lib/player/"
+    cp -R "$build/whisper-cpu" "$build/translate-cpu" "$app/usr/lib/player/"
+    engine_cpu=(--deploy-deps-only "$app/usr/lib/player" --deploy-deps-only "$app/usr/lib/player/whisper-cpu"
+                --deploy-deps-only "$app/usr/lib/player/translate-cpu")
+fi
 # The build generates the launcher, which names a build made from source Player Dev.
 entry=("$build"/launcher/*.desktop)
 [[ ${#entry[@]} == 1 ]]
@@ -295,9 +304,12 @@ while read -r directory; do arguments+=(--deploy-deps-only "$directory"); done \
 # Qt opens OpenSSL by name, so nothing links to it. linuxdeploy expects JACK and libusb on
 # every system, but FFmpeg doesn't start without them and some desktops have neither.
 lib=/usr/lib/$multiarch
-APPIMAGE_EXTRACT_AND_RUN=1 "$work/linuxdeploy" --appdir "$app" --deploy-deps-only "$app/usr/bin" "${arguments[@]}" \
+APPIMAGE_EXTRACT_AND_RUN=1 "$work/linuxdeploy" --appdir "$app" --deploy-deps-only "$app/usr/bin" "${arguments[@]}" "${engine_cpu[@]}" \
     --library "$lib/libssl.so.3" --library "$lib/libcrypto.so.3" \
     --library "$lib/libjack.so.0" --library "$lib/libusb-1.0.so.0"
+# Each helper must still find its engine and load a CPU variant after linuxdeploy moved things.
+"$app/usr/bin/player-whisper" --version | grep -F "(CPU: "
+"$app/usr/bin/player-translate" --version | grep -F "(CPU: "
 doc=$app/usr/share/doc
 mkdir -p "$doc"/{player,mpv,ffmpeg,dav1d,libplacebo,libdisplay-info,chromaprint,librist,libjxl,highway,libva}
 cp "$here/../../LICENSE" "$build/whisper-LICENSE.txt" "$build/translate-LICENSE.txt" "$build/language-LICENSE.txt" "$doc/player/"

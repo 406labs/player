@@ -26,6 +26,14 @@ foreach ($required in @($registration, $icon, (Join-Path $Payload 'player.exe'),
                         (Join-Path $Payload 'language-LICENSE.txt'))) {
     if (!(Test-Path -LiteralPath $required -PathType Leaf)) { throw "Missing $required" }
 }
+# x64 helpers load their CPU code from these folders and cannot run without it.
+if ($Arch -eq 'X64') {
+    foreach ($engine in 'whisper-cpu', 'translate-cpu') {
+        if (!(Get-ChildItem -LiteralPath (Join-Path $Payload $engine) -Filter '*ggml-cpu-*.dll' -ErrorAction SilentlyContinue)) {
+            throw "Missing CPU variants in $engine"
+        }
+    }
+}
 & wix build (Join-Path $here 'windows\Player.wxs') $registration -arch $Arch.ToLowerInvariant() `
     -d "Version=$product" -d "Payload=$((Resolve-Path -LiteralPath $Payload).Path)" `
     -d "Marker=$(Join-Path $here 'windows\Player.installed')" -d "Icon=$icon" -o $Output

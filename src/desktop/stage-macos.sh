@@ -21,8 +21,8 @@ python3 "$here/check-macos.py" "$app"
 bash "$here/sign-macos.sh" "$app"
 PATH=/usr/bin:/bin "$helpers/ffmpeg" -version >/dev/null
 PATH=/usr/bin:/bin "$helpers/ffprobe" -version >/dev/null
-PATH=/usr/bin:/bin "$helpers/player-whisper" --version
-PATH=/usr/bin:/bin "$helpers/player-translate" --version
+PATH=/usr/bin:/bin "$helpers/player-whisper" --version | grep -F "(CPU: "
+PATH=/usr/bin:/bin "$helpers/player-translate" --version | grep -F "(CPU: "
 test -s "$app/Contents/Resources/whisper-LICENSE.txt"
 test -s "$app/Contents/Resources/translate-LICENSE.txt"
 test -s "$app/Contents/Resources/language-LICENSE.txt"

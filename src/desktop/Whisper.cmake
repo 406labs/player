@@ -63,6 +63,10 @@ function(player_whisper)
             message(FATAL_ERROR "whisper.cpp built no CPU variants")
         endif()
         set_target_properties(${ggml_targets} PROPERTIES LIBRARY_OUTPUT_DIRECTORY "$<1:${CMAKE_CURRENT_BINARY_DIR}/whisper-cpu>")
+        # ggml looks for ggml-cpu-*.dll on Windows, without the lib MinGW adds.
+        if(WIN32)
+            set_target_properties(${ggml_targets} PROPERTIES PREFIX "")
+        endif()
     endif()
     # Bundle the engine notice and credit the separately downloaded models
     # under the same MIT terms. No weights belong in an installation.

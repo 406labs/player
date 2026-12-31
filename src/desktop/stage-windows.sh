@@ -10,6 +10,24 @@ dir="$out/Player"
 mkdir "$dir"
 cp "$exe" "$dir/player.exe"
 cp "$(dirname "$exe")"/{player-audio-thumbnail.dll,player-whisper.exe,whisper-LICENSE.txt,player-translate.exe,translate-LICENSE.txt,language-LICENSE.txt} "$dir/"
+# On x64 each engine brings its ggml DLLs, found next to the helper, and one CPU variant per
+# instruction level in its own folder.
+engines=()
+if [[ -d $(dirname "$exe")/whisper-cpu ]]; then
+    # ggml names its own DLLs without MinGW's lib prefix.
+    for library in whisper whisper-ggml whisper-ggml-base llama translate-ggml translate-ggml-base; do
+        for file in "lib$library.dll" "$library.dll"; do
+            [[ -f $(dirname "$exe")/$file ]] || continue
+            cp "$(dirname "$exe")/$file" "$dir/"
+            engines+=("$file")
+            continue 2
+        done
+        echo "Missing $library.dll" >&2
+        exit 1
+    done
+    cp -R "$(dirname "$exe")/whisper-cpu" "$(dirname "$exe")/translate-cpu" "$dir/"
+    mapfile -t -O "${#engines[@]}" engines < <(cd "$dir" && printf '%s\n' whisper-cpu/*.dll translate-cpu/*.dll)
+fi
 cp "$here/VERSION.txt" "$dir/Player.version"
 if [[ -f "$(dirname "$exe")/libchromaprint.dll" ]]; then
     cp "$(dirname "$exe")/libchromaprint.dll" "$dir/"
@@ -56,14 +74,14 @@ done
 if [[ -n ${PLAYER_QT_WINDOWS_CERT_SHA1:-} ]]; then
     [[ $PLAYER_QT_WINDOWS_CERT_SHA1 =~ ^[[:xdigit:]]{40}$ ]] || { echo "Invalid signing certificate thumbprint" >&2; exit 2; }
     timestamp=${PLAYER_QT_WINDOWS_TIMESTAMP_URL:?provide the timestamp service for Authenticode}
-    for binary in player.exe player-whisper.exe player-translate.exe player-audio-thumbnail.dll; do
+    for binary in player.exe player-whisper.exe player-translate.exe player-audio-thumbnail.dll "${engines[@]}"; do
         path=$(cygpath -aw "$dir/$binary")
         MSYS2_ARG_CONV_EXCL='*' signtool.exe sign /sha1 "$PLAYER_QT_WINDOWS_CERT_SHA1" /fd SHA256 /tr "$timestamp" /td SHA256 "$path"
         MSYS2_ARG_CONV_EXCL='*' signtool.exe verify /pa "$path"
     done
 fi
-PATH="/c/Windows/System32:/c/Windows" "$dir/player-whisper.exe" --version
-PATH="/c/Windows/System32:/c/Windows" "$dir/player-translate.exe" --version
+PATH="/c/Windows/System32:/c/Windows" "$dir/player-whisper.exe" --version | grep -F "(CPU: "
+PATH="/c/Windows/System32:/c/Windows" "$dir/player-translate.exe" --version | grep -F "(CPU: "
 cat > "$out/test-player" <<'RUN'
 #!/usr/bin/bash
 cd "$(dirname "$0")"
