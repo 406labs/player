@@ -79,6 +79,7 @@
 #include <QThread>
 #include <QThreadPool>
 #include <QTimer>
+#include <QtMath>
 #include <atomic>
 #include <chrono>
 #include <cmath>

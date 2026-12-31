@@ -10,12 +10,13 @@
             if (!viewport || !clips || !prefs || !shell || !sync || !shots.isValid()) return false;
             const QSize usual(1280, 800);
             window.resize(usual);
-            // The lower half of the picture that no controls cover.
+            // The lower half of the picture that no controls cover. On its way, an edge can lie within a row of pixels. That
+            // row belongs to the controls too, which are as bright as the line in a light theme.
             const auto lowerHalf = [&] {
                 const auto bounds = viewport->mapRectToScene(viewport->boundingRect());
                 const double bottom = rail->isVisible() ? qMin(bounds.bottom(), rail->mapToScene({}).y()) : bounds.bottom();
-                return QRectF(bounds.left(), bounds.center().y(), bounds.width(), bottom - bounds.center().y()).toAlignedRect()
-                    .intersected({{}, window.size()});
+                return QRect(QPoint(qCeil(bounds.left()), qCeil(bounds.center().y())),
+                             QPoint(qFloor(bounds.right()) - 1, qFloor(bottom) - 1)).intersected({{}, window.size()});
             };
             // The line begins and ends with a full stroke, and half its brightness counts, so a blurred picture is as wide as a sharp one.
             const auto line = [](const QImage &image) {
