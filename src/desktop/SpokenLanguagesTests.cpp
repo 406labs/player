@@ -105,6 +105,12 @@ int languages() {
     CHECK(spelled(follow(heard({english, english, spanish, spanish, spanish, english}), {en, es})) == "0-10:0 10-25:1 25-30:0");
     // Once a language is known, one very sure piece is enough.
     CHECK(spelled(follow(heard({english, spanish, spanish, english, spanish, english}), {en, es})) == "0-5:0 5-15:1 15-20:0 20-25:1 25-30:0");
+    // Unless it's short and alone. That's how a shout sounds, even in a video that has a song in this language.
+    const auto quick = [&](const QList<std::vector<float>> &chances) { return spelled(follow(heard(chances, 3000), {en, es})); };
+    CHECK(quick({english, spanish, english, english}) == "0-12:0" && quick({english, spanish, spanish, english}) == "0-3:0 3-9:1 9-12:0");
+    CHECK(quick({spanish, english, spanish, english}) == "0-3:1 3-6:0 6-9:1 9-12:0");
+    CHECK(quick({spanish, english, english, english, english, english, spanish}) == "0-3:1 3-18:0 18-21:1");
+    CHECK(quick({spanish, english, english, english, english, english, english, spanish, spanish}) == "0-21:0 21-27:1");
     // Unclear pieces go with their neighbors, and between two languages with the main one.
     CHECK(spelled(follow(heard({spanish, unclear, spanish}), {en, es})) == "0-15:1");
     CHECK(spelled(follow(heard({english, unclear, spanish}), {en, es})) == "0-10:0 10-15:1");
