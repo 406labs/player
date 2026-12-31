@@ -697,9 +697,15 @@ int main(int argc, char **argv) {
     const auto arguments = app.arguments();
     const auto what = arguments.value(1), way = arguments.value(2);
     if (what == "notes") return notes(way == "new", arguments.mid(3));
-    if (what == "speed") return speed(arguments.mid(2));
+    // mpv makes paths absolute, and its files are recognized by them.
+    const auto paths = [&](int from) {
+        QStringList all;
+        for (const auto &path : arguments.mid(from)) all += QFileInfo(path).absoluteFilePath();
+        return all;
+    };
+    if (what == "speed") return speed(paths(2));
     if (what == "tell") {
-        for (const auto &path : arguments.mid(3)) qInfo().noquote() << describe(Mpv(way == "new"), path).join('\n');
+        for (const auto &path : paths(3)) qInfo().noquote() << describe(Mpv(way == "new"), path).join('\n');
         return 0;
     }
     QTemporaryDir made;
