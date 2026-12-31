@@ -835,6 +835,7 @@ QVariantList History::groups() const {
         card["place"] = state.loading ? QString() : state.place == Whereabouts::Disconnected ? QStringLiteral("disconnected")
             : state.place == Whereabouts::Missing ? QStringLiteral("missing") : QString();
         if (card["place"] == "disconnected") {
+            card["drive"] = state.volumeName;
             const auto item = card.value("episodeCode", card["title"]).toString();
             const auto volume = state.volumeName;
             card["placeText"] = card["watched"].toBool()

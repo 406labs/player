@@ -1488,8 +1488,9 @@ void Playback::lookUp(const QString &path, double seconds) {
     openAt(path, seconds, [this] { setLookUp(left); });
 }
 void Playback::goBack() {
-    if (!lookUpFrom || lookUpFrom->file.isEmpty()) return;
+    if (!lookUpFrom) return;
     const auto from = *lookUpFrom;
+    if (from.file.isEmpty()) return showHistory();
     if (!loaded || file != from.file) return openAt(from.file, from.position);
     setLookUp({});
     // It's still saved from before the look-up.
@@ -1517,7 +1518,8 @@ void Playback::setLookUp(std::optional<LookUp> value) {
     if (lookedFrom() != before) emit lookUpChanged();
 }
 QVariantMap Playback::lookedFrom() const {
-    if (!lookUpFrom || lookUpFrom->file.isEmpty()) return {};
+    if (!lookUpFrom) return {};
+    if (lookUpFrom->file.isEmpty()) return {{"history", true}};
     return {{"path", lookUpFrom->file}, {"file", QFileInfo(lookUpFrom->file).fileName()}, {"position", lookUpFrom->position}, {"here", lookUpFrom->file == file}};
 }
 bool Playback::starving() {

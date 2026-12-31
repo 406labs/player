@@ -185,9 +185,79 @@
             if (!QMetaObject::invokeMethod(root.findChild<QObject *>("createPanel"), "close") ||
                 !until("the form closes", [&] { return !pageShown("createPanel"); })) return false;
 
+            // The same lines in History, below the show's card.
+            const auto entriesBefore = history.videos();
+            player.showHistory();
+            auto *cards = item("historyCards"), *words = item("historySearch");
+            const auto shown = [&] {
+                QStringList names;
+                QQuickItem *slot = nullptr;
+                for (int i = 0; i < cards->property("count").toInt(); ++i) {
+                    QMetaObject::invokeMethod(cards, "itemAt", Q_RETURN_ARG(QQuickItem *, slot), Q_ARG(int, i));
+                    QList<QQuickItem *> pending{slot};
+                    while (!pending.isEmpty()) {
+                        auto *child = pending.takeFirst();
+                        if (!child || !child->isVisible()) continue;
+                        if (child->objectName() == "historyLine")
+                            if (auto *about = QAccessible::queryAccessibleInterface(child)) names << about->text(QAccessible::Name);
+                        pending += child->childItems();
+                    }
+                }
+                return names;
+            };
+            if (!until("History opens", [&] { return item("historyHome")->isVisible() && words->hasActiveFocus() && !history.empty(); })) return false;
+            words->setProperty("text", "lighthouse");
+            if (!until("History finds lines of all episodes", [&] {
+                return text("historyCount") == "3 lines in 2 episodes" && shown().size() == 3 && shown().first() == "S01E01, 0:02, Who gave you the key to the lighthouse?";
+            })) { qCritical() << text("historyCount") << shown(); return false; }
+            if (!output.isEmpty()) capture().save(output + ".history-lines.png");
+            keyPress(Qt::Key_Return);
+            if (!until("Return shows the first one", [&] { return at(first, 2.5) && player.lookingUp() && back->isVisible() && back->property("text") == "Back to History"; })) return false;
+            if (history.videos() != entriesBefore) { qCritical("FAIL looking something up from History leaves it alone"); return false; }
+            click(back, .5);
+            if (!until("the way back leads to the same search", [&] {
+                return item("historyHome")->isVisible() && words->property("text") == "lighthouse" && shown().size() == 3 && !player.lookingUp();
+            })) { qCritical() << words->property("text") << shown(); return false; }
+            click(visualChild(cards->parentItem(), "historyLine"), .5);
+            if (!until("a click shows a line as well", [&] { return player.loaded && player.lookingUp(); })) return false;
+            player.showHistory();
+            if (!until("leaving without going back changes nothing in History", [&] {
+                return item("historyHome")->isVisible() && shown().size() == 3 && history.videos() == entriesBefore;
+            })) { qCritical() << shown() << history.videos(); return false; }
+            words->setProperty("text", "slack water");
+            if (!until("a show found by name has its lines too", [&] {
+                return cards->property("count") == 1 && text("historyCount").startsWith("1 of 2 files") && shown() == QStringList("S01E01, 0:04, Not before slack water.");
+            })) { qCritical() << text("historyCount") << shown(); return false; }
+            words->setProperty("text", "submarine");
+            if (!until("History says when nothing was found, and where it couldn't look", [&] {
+                return cards->property("count") == 0 && text("historyCount") == "No lines found" && text("historySearchWordless").startsWith("No text subtitles in ");
+            })) { qCritical() << text("historyCount") << text("historySearchWordless"); return false; }
+            words->setProperty("text", "");
+
             // The text belongs to History.
             const QDir saved(QFileInfo(HistoryStills::folder()).path() + "/episode-lines");
             if (saved.entryList(QDir::Files).size() != 3) { qCritical() << "FAIL the text is kept for the next start" << saved.entryList(QDir::Files); return false; }
             history.clear();
             if (!saved.entryList(QDir::Files).isEmpty()) { qCritical("FAIL clearing History deletes the text"); return false; }
             qInfo("PASS clearing History deletes the text");
+
+            // Someone who types the name of a show doesn't want its files read.
+            auto *everywhere = qobject_cast<LineSearch *>(qmlContext(&root)->contextProperty("historyLines").value<QObject *>());
+            player.open(originalFile);
+            if (!everywhere || !until("an episode opens that nobody has read", [&] { return at(originalFile, 0); })) return false;
+            player.showHistory();
+            if (!until("History has it", [&] { return item("historyHome")->isVisible() && cards->property("count") == 1; })) return false;
+            words->setProperty("text", "lantern");
+            const auto *rest = item("historySearchRest");
+            if (!until("a name offers to search the dialogue", [&] { return rest->isVisible() && rest->property("text") == "Search dialogue in 3 episodes" && cards->property("count") == 1; })) {
+                qCritical() << rest->property("text") << text("historyCount");
+                return false;
+            }
+            QElapsedTimer unread;
+            unread.start();
+            bool read = false;
+            if (!until("some time passes", [&] { read |= everywhere->reading(); return unread.elapsed() > 2000; })) return false;
+            if (read || everywhere->unread() != 3 || !saved.entryList(QDir::Files).isEmpty()) { qCritical("FAIL a name reads no files"); return false; }
+            qInfo("PASS a name reads no files");
+            click(item("historySearchRest"), .5);
+            if (!until("the button searches them", [&] { return !everywhere->working() && !everywhere->unread() && !rest->isVisible() && saved.entryList(QDir::Files).size() == 3; })) return false;
