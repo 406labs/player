@@ -671,10 +671,11 @@ FocusScope {
         objectName: "subtitleFix"
         anchors { right: skipSegment.visible ? skipSegment.left : parent.right; bottom: rail.top
                   rightMargin: skipSegment.visible ? 8 : root.compact ? 12 : 24; bottomMargin: root.compact ? 12 : 24 }
-        visible: root.loaded && !root.miniPlayer && !root.editingMedia && subtitleSync.fixState !== 0 && !root.modalOpen && !toolPopup.visible && !next.visible
+        visible: root.loaded && !root.miniPlayer && !root.editingMedia && (subtitleSync.fixState !== 0 || secondSubtitles.fixState !== 0) && !root.modalOpen && !toolPopup.visible && !next.visible
         spacing: 4
         OverlayPill {
             objectName: "fixSubtitles"
+            visible: subtitleSync.fixState !== 0
             symbol: subtitleSync.fixState === 2 ? "undo" : "cc"
             text: subtitleSync.fixState === 2 ? qsTr("Undo Fix") : qsTr("Fix Subtitles")
             ToolTip.visible: hovered; ToolTip.delay: 500
@@ -688,6 +689,24 @@ FocusScope {
             symbol: "close"; Accessible.name: qsTr("Don't fix subtitles for this video")
             ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: Accessible.name
             onClicked: subtitleSync.dismissFix()
+        }
+        // The second subtitle's own fix, which leaves the main track's timing alone.
+        OverlayPill {
+            objectName: "fixSecondSubtitles"
+            visible: secondSubtitles.fixState !== 0
+            symbol: secondSubtitles.fixState === 2 ? "undo" : "cc"
+            text: secondSubtitles.fixState === 2 ? qsTr("Undo Fix") : qsTr("Fix Top Subtitles")
+            ToolTip.visible: hovered; ToolTip.delay: 500
+            ToolTip.text: secondSubtitles.fixState === 2 ? qsTr("Restore the original timing of the top subtitles") : secondSubtitles.fixSummary
+            Accessible.description: secondSubtitles.fixSummary
+            onClicked: secondSubtitles.fixState === 2 ? secondSubtitles.undoFix() : secondSubtitles.applyFix()
+        }
+        OverlayPill {
+            objectName: "dismissSecondSubtitleFix"
+            visible: secondSubtitles.fixState === 1
+            symbol: "close"; Accessible.name: qsTr("Don't fix the top subtitles for this video")
+            ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: Accessible.name
+            onClicked: secondSubtitles.dismissFix()
         }
     }
     // Keep the timer actions above other controls along the bottom of the picture.

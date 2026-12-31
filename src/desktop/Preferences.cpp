@@ -240,6 +240,15 @@ void Preferences::applyPosition() {
     if (appliedPosition != pos &&
         mpv_set_property_async(player.videoHandle(), 0, "sub-pos", MPV_FORMAT_DOUBLE, &pos) >= 0)
         appliedPosition = pos;
+    // While the second subtitle shows the track as it is, mpv puts its bottom at this percentage of the height. Room is
+    // kept for one row: the font size counts in 720ths of the height, as the font scales with the window, and a row of
+    // sans-serif text reaches about 0.925 of the size above its base. Above that comes the gap mpv leaves below the
+    // main line, 4.6%. SecondSubtitles soon replaces the track with a copy that places its first row by its top edge,
+    // whatever its rows, so this only covers the moment before and tracks without text. The controls never move it.
+    double top = qMin(subtitleSize * .925 / 7.2 + 4.6, 150.);
+    if (appliedTopPosition != top &&
+        mpv_set_property_async(player.videoHandle(), 0, "secondary-sub-pos", MPV_FORMAT_DOUBLE, &top) >= 0)
+        appliedTopPosition = top;
 }
 
 void Preferences::resetSubtitleAppearance() {

@@ -133,14 +133,13 @@ private:
     std::optional<SubtitleTiming> stretchedTiming(int id, double videoTime) const;
     bool listen();
     void fitDrift(const QList<float> &decibels, unsigned request);
-    std::optional<SubtitleTiming> proposal(const DriftDetect::Result &result, bool pinned, QString &summary) const;
     void setDetecting(bool value);
     QString dismissalKey() const;
     bool wantsSuggestion() const;
     void suggest();
     void offerFix(const SubtitleTiming &next, const QString &summary);
     void clearFix();
-    MediaProcess *listener = nullptr;
+    quint64 listener = 0;
     unsigned detection = 0;
     // listening: any detection is running. interactive: the drawer asked and shows it.
     bool detectingDrift = false, listening = false, interactive = false, fixing = false;

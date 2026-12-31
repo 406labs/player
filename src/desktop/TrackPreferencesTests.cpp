@@ -127,6 +127,34 @@ int main(int argc, char **argv) {
     Choices::clear(false);
     CHECK(Choices::summary(false).isEmpty());
 
+    // The second subtitle follows its own language, never takes the main track, and is otherwise Off.
+    {
+        setRemembers(false, true);
+        const auto french = track(10, "fra");
+        CHECK(Choices::preferredSecond({english, spanish}, {}, 1) == 0);
+        Choices::rememberSecond(spanish);
+        CHECK(Choices::preferredSecond({english, spanish}, {}, 1) == 2);
+        CHECK(Choices::preferredSecond({english, spanish}, {}, 2) == 0);
+        CHECK(Choices::preferredSecond({english, french}, {}, 1) == 0);
+        CHECK(Choices::preferredSecond({english, spanish, french}, "10", 1) == 10);
+        CHECK(Choices::preferredSecond({english, spanish}, "off", 1) == 0);
+        CHECK(Choices::preferredSecond({english, spanish}, "1", 1) == 0);
+        CHECK(Choices::preferredSecond({english, spanish}, "missing", 1) == 2);
+        // The main track's own choice is separate, and the summary names both.
+        CHECK(Choices::summary(false) == "File default, second subtitle Spanish");
+        Choices::remember(false, english);
+        CHECK(Choices::summary(false) == "English, second subtitle Spanish");
+        CHECK(Choices::summary(true).isEmpty() || !Choices::summary(true).contains("second"));
+        settings.remove("trackChoices/subtitles");
+        setRemembers(false, false);
+        CHECK(Choices::preferredSecond({english, spanish}, {}, 1) == 0);
+        Choices::rememberSecond(english);
+        setRemembers(false, true);
+        CHECK(Choices::preferredSecond({english, spanish}, {}, 1) == 2);
+        Choices::clear(false);
+        CHECK(Choices::preferredSecond({english, spanish}, {}, 1) == 0);
+    }
+
     // Earlier versions had one switch for both. Each new one starts with its value and keeps the choices.
     for (const bool on : {false, true}) {
         settings.remove("playbackSettings/rememberAudioChoice");

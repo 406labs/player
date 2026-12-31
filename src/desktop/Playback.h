@@ -48,6 +48,7 @@ class Playback : public QObject {
     friend class Segments;
     friend class AudioWaveform;
     friend class SubtitleSync;
+    friend class SecondSubtitles;
     friend class ClipExport;
     Q_OBJECT
     Q_PROPERTY(QString title MEMBER title NOTIFY changed)
@@ -84,6 +85,8 @@ class Playback : public QObject {
     Q_PROPERTY(int episode MEMBER episode NOTIFY folderChanged)
     Q_PROPERTY(QVariantList audioTracks MEMBER audioTracks NOTIFY tracksChanged)
     Q_PROPERTY(QVariantList subtitleTracks MEMBER subtitleTracks NOTIFY tracksChanged)
+    // The subtitle track also shown at the top, or 0.
+    Q_PROPERTY(int secondSubtitleId READ secondSubtitleId NOTIFY tracksChanged)
     Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
     Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY speedChanged)
     // While looking something up: the file and position to go back to, or empty.
@@ -92,6 +95,9 @@ class Playback : public QObject {
     Q_PROPERTY(double audioDelay MEMBER audioDelay NOTIFY changed)
     Q_PROPERTY(double subtitleDelay MEMBER subtitleDelay NOTIFY changed)
 public:
+    // The second subtitle's requests carry this in the low byte and the open file's number above it, like seeks.
+    // Its decisions wait until mpv has answered all of the open file's requests.
+    static constexpr uint64_t secondReply = 19;
     Playback(PreviewImages *images, History &history, bool headless);
     History &history;
     void attachTVmaze(TVmaze &service);
@@ -195,6 +201,9 @@ public:
     Q_INVOKABLE void stepEpisode(int direction);
     Q_INVOKABLE void cycleTrack(bool audio);
     Q_INVOKABLE void chooseTrack(bool audio, int id);
+    // Shows another subtitle track at the top as well, or none with 0. The main track can't be both.
+    Q_INVOKABLE void chooseSecondTrack(int id);
+    int secondSubtitleId() const;
     Q_INVOKABLE void setDelay(bool audio, double seconds);
     int volume() const { return level; }
     void setVolume(int value);
@@ -251,7 +260,11 @@ signals:
     void rendererConfigured(bool software);
     void videoAspectChanged();
     void subtitleTimingChanged();
+    // mpv's subtitle speed, which also applies to the second subtitle.
+    void subtitleSpeedChanged();
     void subtitleChosen();
+    // Another second subtitle, or none, was set. It counts at once, even while mpv has yet to answer earlier requests.
+    void secondChosen();
     void subtitleLineChanged();
     void audioDelayEdited(double previous);
     void changed();
@@ -343,8 +356,11 @@ private:
     struct Tracks {
         QByteArray selection;
         QVariantList audio, subtitles;
-        QString audioKey, subtitleKey;
-        bool video = false, cover = false, rendered = false;
+        QString audioKey, subtitleKey, secondKey;
+        bool video = false, cover = false, rendered = false, secondRendered = false;
+        // mpv's ids of the second subtitle's retimed copies, by file.
+        QHash<QString, int> copies;
+        QString secondCopy;
     };
     // Null when mpv can't start another player.
     Deck *addDeck();
@@ -460,8 +476,30 @@ private:
         return sleep.overridesCompletion() ? QStringLiteral("always") : hasVideo ? videoCompletion : audioCompletion;
     }
     void setPolicy(bool audio, const QString &value);
-    QString audioKey, subtitleKey;
+    QString audioKey, subtitleKey, secondSubtitleKey;
     int renderedSubtitleId = -1;
+    // Retimed copies of the second subtitle and their mpv ids, -1 until mpv lists them. They stay out of the track list,
+    // and each stays here until mpv no longer lists it, when its file goes too.
+    QHash<QString, int> secondCopies;
+    // The copy mpv shows as the second subtitle, if any.
+    QString secondCopyShown;
+    // mpv's subtitle speed, which also applies to the second subtitle.
+    double subtitleSpeed = 1;
+    // The second subtitle's requests mpv has yet to answer. The track list is read again once it has answered them all.
+    int secondRequests = 0;
+    uint64_t secondFile = 0;
+    // Sends one of the second subtitle's requests with `send(replyId)`, which returns mpv's result, and counts it only
+    // if mpv accepts it. One mpv refuses at once, as with a full event queue, never gets an answer.
+    template<typename Send> bool sendSecond(Send send) {
+        if (send(secondReply | secondFile << 8) < 0) return false;
+        ++secondRequests;
+        return true;
+    }
+    // Reads the track list without waiting for mpv. Its answer counts only if no other read and no other file came
+    // after it.
+    void requestTracks();
+    uint64_t trackReads = 0;
+    bool setSecondTrack(int id);
     bool clipEditing = false;
     bool completed = false;
     void seekTo(double seconds, bool forward, bool feedback = true);

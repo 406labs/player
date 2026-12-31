@@ -47,6 +47,8 @@ class Preferences final : public QObject {
     Q_PROPERTY(bool supportsBackground MEMBER supportsBackground CONSTANT)
     Q_PROPERTY(bool floatingControls MEMBER floatingControls NOTIFY floatingControlsChanged)
     Q_PROPERTY(double clearance MEMBER clearance NOTIFY clearanceChanged)
+    // The band at the top that overlays such as notices take while the controls show, in percent of the height. The
+    // second subtitle stays below it.
 public:
     explicit Preferences(Playback &player);
     void powerSourceChanged(bool battery);
@@ -111,6 +113,6 @@ private:
     bool overrideASS, supportsBackground;
     bool floatingControls = false;
     double clearance = 0;
-    double appliedPosition = -1;
+    double appliedPosition = -1, appliedTopPosition = 0;
     QByteArray appliedASSMode;
 };

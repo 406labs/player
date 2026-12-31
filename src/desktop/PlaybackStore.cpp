@@ -111,6 +111,7 @@ QJsonObject decode(const QByteArray &bytes) {
     if (data.value("version").toInt() != 1 || !data.value("position").isDouble() ||
         !data.value("duration").isDouble() || !data.value("externalSubtitles").isArray() ||
         !data.value("syncByTrack").isObject()) return {};
+    // A second subtitle that can't be read is left out, keeping the rest of the record.
     for (const auto &field : {"audioKey", "subtitleKey"}) {
         const auto value = data.value(field);
         if (!value.isUndefined() && !value.isNull() && !value.isString()) return {};
@@ -351,8 +352,22 @@ QByteArray SubtitleTiming::styledSource(const QByteArray &ass, const SubtitleTim
         const auto start = seconds(fields[1]), end = seconds(fields[2]);
         if (start < 0 || end <= start) continue;
         if (!timing) {
-            auto text = fields.mid(9).join(',').replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ");
-            text.remove(QRegularExpression(R"(\{[^}]*\})"));
+            // A drawing runs from a \p1 or higher to \p0 or the end of the line. Its commands aren't words, so they go with
+            // the tags, and dialogue after it stays.
+            const auto dialogue = fields.mid(9).join(',');
+            static const QRegularExpression block(R"(\{[^}]*\})"), scale(R"(\\p(\d+))");
+            QString text;
+            bool drawing = false;
+            qsizetype from = 0;
+            for (auto it = block.globalMatch(dialogue); it.hasNext();) {
+                const auto tag = it.next();
+                if (!drawing) text += dialogue.mid(from, tag.capturedStart() - from);
+                for (auto p = scale.globalMatch(tag.captured()); p.hasNext();) drawing = p.next().captured(1).toInt() > 0;
+                from = tag.capturedEnd();
+            }
+            if (!drawing) text += dialogue.mid(from);
+            text.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ");
+            if (text.trimmed().isEmpty()) continue;
             output << QString::number(++count) << fields[1] + " --> " + fields[2] << text << "";
         } else {
             const double a = qMax(0., timing->videoTime(start, start));
@@ -647,6 +662,7 @@ void PlaybackRecord::rememberGenerated(const GeneratedSubtitle &track) {
             data.insert("syncByTrack", sync);
         }
         if (subtitleKey == oldKey) subtitleKey = newKey;
+        if (secondSubtitleKey == oldKey) secondSubtitleKey = newKey;
         externalSubtitles.removeAll(previous);
     }
     if (!externalSubtitles.contains(track.path)) externalSubtitles.append(track.path);
@@ -718,6 +734,7 @@ void PlaybackStore::populate(PlaybackRecord &record, const QJsonObject &data) {
     record.duration = data.value("duration").toDouble();
     record.audioKey = data.value("audioKey").toString();
     record.subtitleKey = data.value("subtitleKey").toString();
+    record.secondSubtitleKey = data.value("secondSubtitleKey").toString();
     record.aspectRatio = data.value("aspectRatio").toString();
     for (const auto &value : data.value("externalSubtitles").toArray())
         record.externalSubtitles << value.toString();
@@ -733,6 +750,7 @@ QByteArray PlaybackStore::encode(const PlaybackRecord &record) {
     else data.remove("legacyResume");
     data.insert("audioKey", record.audioKey.isEmpty() ? QJsonValue::Undefined : QJsonValue(record.audioKey));
     data.insert("subtitleKey", record.subtitleKey.isEmpty() ? QJsonValue::Undefined : QJsonValue(record.subtitleKey));
+    data.insert("secondSubtitleKey", record.secondSubtitleKey.isEmpty() ? QJsonValue::Undefined : QJsonValue(record.secondSubtitleKey));
     data.insert("aspectRatio", record.aspectRatio.isEmpty() ? QJsonValue::Undefined : QJsonValue(record.aspectRatio));
     data.insert("externalSubtitles", QJsonArray::fromStringList(record.externalSubtitles));
     data.insert("bookmarks", QJsonArray::fromVariantList(record.bookmarks));

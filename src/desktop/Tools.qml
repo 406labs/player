@@ -113,8 +113,34 @@ PanelPopup {
                 }
             }
             Column {
+                visible: tools.page === "second"
+                Item {
+                    width: content.width; height: 26
+                    Text { x: 8; y: 5; text: qsTr("Second subtitle, shown at the top"); font.bold: true; font.pixelSize: 12; color: ui.text }
+                }
+                ActionRow {
+                    objectName: "secondOff"
+                    text: qsTr("Off")
+                    highlighted: playback.secondSubtitleId === 0
+                    onClicked: { tools.close(); playback.chooseSecondTrack(0) }
+                }
+                Repeater {
+                    model: tools.page === "second" ? playback.subtitleTracks : []
+                    ActionRow {
+                        required property var modelData
+                        objectName: "second" + modelData.trackId
+                        // The main track can't be the second one too.
+                        visible: !modelData.selected
+                        text: modelData.label
+                        highlighted: modelData.secondary
+                        onClicked: { tools.close(); playback.chooseSecondTrack(modelData.trackId) }
+                    }
+                }
+            }
+            Column {
                 visible: tools.tracks
                 ActionRow {
+                    objectName: "subtitlesOff"
                     visible: !tools.audio
                     text: qsTr("Subtitles off")
                     highlighted: !playback.subtitles || !playback.subtitleTracks.some(item => item.selected)
@@ -129,6 +155,14 @@ PanelPopup {
                         highlighted: modelData.selected && (tools.audio || playback.subtitles)
                         onClicked: { tools.close(); playback.chooseTrack(tools.audio, modelData.trackId) }
                     }
+                }
+                // Only a file with another track to show has the choice.
+                ActionRow {
+                    objectName: "secondSubtitle"
+                    readonly property var shown: playback.subtitleTracks.find(item => item.secondary)
+                    visible: !tools.audio && playback.subtitleTracks.length > 1
+                    text: qsTr("Second subtitle: %1").arg(shown ? shown.label : qsTr("Off")) + "  ›"
+                    onClicked: tools.show("second")
                 }
                 // Right under the tracks, where the missing language would be.
                 ActionRow {

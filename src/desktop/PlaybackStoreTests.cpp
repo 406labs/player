@@ -83,6 +83,16 @@ int main(int argc, char **argv) {
         CHECK(playing.generatedSubtitles().value(track.id).path == srt && playing.externalSubtitles == QStringList{srt});
         QSettings().clear();
     }
+    {
+        // Drawings in styled subtitles are shapes, not words, and dialogue after one stays.
+        const QByteArray ass = "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+            "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\p1}m 0 0 l 80 0 80 20 0 20{\\p0}Wait for me.\n"
+            "Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\\an8\\p2}m 0 0 l 10 0 10 10\n"
+            "Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,{\\i1}Come{\\i0} back\\Nsoon\n";
+        const auto cues = SubtitleTiming::parseSrt(SubtitleTiming::styledSource(ass, nullptr));
+        CHECK(cues.size() == 2 && cues[0].text.trimmed() == "Wait for me." && cues[0].start == 1);
+        CHECK(cues[1].text.trimmed() == "Come back\nsoon" && cues[1].start == 5);
+    }
     CHECK(!PlaybackStore::canRoundTrip("{"));
     CHECK(PlaybackStore::canRoundTrip(R"({"version":1,"position":4.1,"duration":20,"externalSubtitles":[],
         "syncByTrack":{"a":{"offset":0.3,"rate":1,"shifts":[{"start":2.5,"offset":0.2}]}},"future":{"k":1}})"));
@@ -166,6 +176,8 @@ int main(int argc, char **argv) {
     CHECK(settings.allKeys().size() == 1);
     const auto saved = QJsonDocument::fromJson(settings.value(settings.allKeys().first()).toByteArray()).object();
     CHECK(saved.value("futureField").toBool());
+    // Without a second subtitle nothing new is saved.
+    CHECK(!saved.contains("secondSubtitleKey"));
     CHECK(saved.value("syncByTrack").toObject().value("English").toObject().value("shifts").toArray().size() == 1);
 
     const auto moved = dir.filePath("Renamed.mkv");
@@ -173,6 +185,35 @@ int main(int argc, char **argv) {
     auto restored = store.load(moved);
     CHECK(restored.watched() && restored.resumePosition() == 0 && restored.duration == 100);
     CHECK(restored.audioKey == record.audioKey && restored.subtitleKey == "off");
+    CHECK(restored.secondSubtitleKey.isEmpty());
+    {
+        // The second subtitle has its own saved key and its own timing.
+        auto second = restored;
+        second.secondSubtitleKey = "embedded:3:subrip:spa";
+        second.setSubtitleTiming(second.secondSubtitleKey, {-2, 1, {}});
+        CHECK(store.save(moved, second));
+        const auto reopened = store.load(moved);
+        CHECK(reopened.secondSubtitleKey == "embedded:3:subrip:spa" && reopened.subtitleKey == "off");
+        CHECK(reopened.subtitleTiming("embedded:3:subrip:spa").offset == -2 && reopened.delay(false, "English") == 2);
+        // A second subtitle that can't be read drops only itself, never the position, bookmarks or timing.
+        {
+            QSettings raw;
+            const auto storage = raw.allKeys().first();
+            auto json = QJsonDocument::fromJson(raw.value(storage).toByteArray()).object();
+            json.insert("secondSubtitleKey", 4);
+            raw.setValue(storage, QJsonDocument(json).toJson(QJsonDocument::Compact));
+            auto damaged = store.load(moved);
+            CHECK(damaged.secondSubtitleKey.isEmpty() && damaged.duration == 100 && damaged.subtitleKey == "off");
+            CHECK(damaged.delay(false, "English") == 2 && damaged.subtitleTiming("embedded:3:subrip:spa").offset == -2);
+            CHECK(store.save(moved, damaged));
+            const auto again = store.load(moved);
+            CHECK(again.duration == 100 && again.delay(true, record.audioKey) == .2 && again.secondSubtitleKey.isEmpty());
+            CHECK(!QJsonDocument::fromJson(QSettings().value(storage).toByteArray()).object().contains("secondSubtitleKey"));
+        }
+        CHECK(PlaybackStore::canRoundTrip(R"({"version":1,"position":4.1,"duration":20,"externalSubtitles":[],
+            "syncByTrack":{},"secondSubtitleKey":"off"})"));
+        CHECK(store.save(moved, restored));
+    }
     CHECK(restored.aspectRatio == "1.85:1" && store.load(other).aspectRatio.isEmpty());
     restored.aspectRatio.clear();
     CHECK(restored.delay(true, record.audioKey) == .2 && restored.delay(true, "Spanish") == -.1);
