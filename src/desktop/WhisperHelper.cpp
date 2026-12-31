@@ -16,6 +16,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <random>
 #include <utility>
 #include <vector>
 
@@ -211,6 +212,8 @@ int decode(whisper_context *context, const std::vector<float> &audio, const QByt
         Segment line{int(whisper_full_get_segment_t0_from_state(state.get(), i) * 10),
                      int(whisper_full_get_segment_t1_from_state(state.get(), i) * 10),
                      QString::fromUtf8(whisper_full_get_segment_text_from_state(state.get(), i)), {}};
+        // A loop can end in the middle of a character.
+        line.text.remove(QChar::ReplacementCharacter);
         for (int j = 0; j < whisper_full_n_tokens_from_state(state.get(), i); ++j) {
             const auto token = whisper_full_get_token_data_from_state(state.get(), i, j);
             if (token.id >= whisper_token_eot(context)) continue;
@@ -233,9 +236,15 @@ public:
         params.audio_ctx = (size.longest + 1000) / 20;
         params.print_progress = false;
         params.encoder_begin_callback = [](whisper_context *, whisper_state *, void *) { return false; };
-        const std::vector<float> quiet(WHISPER_SAMPLE_RATE);
-        if (whisper_full_with_state(context, state.get(), params, quiet.data(), int(quiet.size()))) state.reset();
-        silence = hear(quiet.data(), int(quiet.size()));
+        std::vector<float> nothing(3 * WHISPER_SAMPLE_RATE);
+        if (whisper_full_with_state(context, state.get(), params, nothing.data(), int(nothing.size()))) state.reset();
+        silence = hear(nothing.data(), int(nothing.size()));
+        // A model can have another favorite language for a rumble than for silence.
+        std::minstd_rand random;
+        float level = 0;
+        for (auto &sample : nothing) sample = level = .98f * level + .1f * (float(random()) / float(random.max()) - .5f);
+        const auto noise = hear(nothing.data(), int(nothing.size()));
+        for (size_t i = 0; i < noise.size(); ++i) silence[i] = std::max(silence[i], noise[i]);
     }
     void hear(SpokenLanguages::Piece &piece) {
         const auto from = std::min(size_t(piece.start) * 16, audio.size()), to = std::min(size_t(piece.end) * 16, audio.size());
@@ -395,10 +404,18 @@ int transcribe(whisper_context *context, QByteArray language, const QJsonObject 
         });
     }
     const int duration = int(audio.size() / 16);
-    QList<Run> runs{{0, duration, language, result.lines}};
-    if (const auto parts = listen(context, audio, id, windows); parts.size() > 1 || (!parts.isEmpty() && parts.first().language != id))
-        if (transcribeParts(context, audio, id, result.lines, parts, runs)) return 1;
-    const auto srt = render(layout(separate(context, audio, job["tuning"].toObject(), runs), duration));
+    const QList<Run> whole{{0, duration, language, result.lines}};
+    auto runs = whole;
+    const auto write = [&] { return render(layout(separate(context, audio, job["tuning"].toObject(), runs), duration)); };
+    const auto heard = listen(context, audio, id, windows);
+    const bool mixed = std::any_of(heard.cbegin(), heard.cend(), [&](const auto &part) { return part.language != id; });
+    if (mixed && transcribeParts(context, audio, id, result.lines, heard, runs)) return 1;
+    auto srt = write();
+    if (mixed && !valid(srt, duration)) {
+        // The first pass is complete without the other languages.
+        runs = whole;
+        srt = write();
+    }
     if (srt.isEmpty()) return fail("silence");
     if (!valid(srt, duration)) return fail("invalid");
     // The main language is the one with the most lines. One that's only in a few of them isn't worth a mention.

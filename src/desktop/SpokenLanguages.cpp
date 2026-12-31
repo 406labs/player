@@ -12,8 +12,9 @@ constexpr float hint = .05f;
 // One that's known gets it from here on, because a window can have just one line of it.
 constexpr float trace = .001f;
 constexpr int looks = 8;
-// How sure a piece has to be, for a language nobody has heard yet and for one that's known.
-constexpr float certain = .8f, clear = .7f;
+// How sure a piece has to be, for a language nobody has heard yet and for one that's known. Speech has at least
+// one piece that's surer than any shout.
+constexpr float certain = .8f, clear = .7f, sure = .9f;
 // And for how long, when nobody has heard it yet.
 constexpr int proof = 2 * careful.shortest;
 // What a change costs. One very sure piece can pay for a change and the change back.
@@ -37,20 +38,24 @@ float strongest(const Piece &window, int main) {
     return result;
 }
 
-// How long people clearly speak the language of this part in it and around it. Clear is what each part has by itself,
-// and the unclear rest counts against it a little.
-int spokenNear(const Parts &parts, const QList<int> &clear, qsizetype at) {
-    int result = clear[at];
+// What speaks for the language of a part: how much of it is clear, less a little for the unclear rest, and whether
+// a piece is very sure.
+struct Proof { int length = 0; bool sure = false; };
+
+// Counts what's in the part and in others around it.
+bool spoken(const Parts &parts, const QList<Proof> &proofs, qsizetype at) {
+    auto all = proofs[at];
     for (const int step : {-1, 1}) {
         auto last = parts[at];
         for (auto i = at + step; i >= 0 && i < parts.size(); i += step) {
             if (parts[i].language != last.language) continue;
             if (std::max(last.start - parts[i].end, parts[i].start - last.end) > gap) break;
             last = parts[i];
-            result += clear[i];
+            all.length += proofs[i].length;
+            all.sure |= proofs[i].sure;
         }
     }
-    return result;
+    return all.length >= enough && all.sure;
 }
 
 // How loud each frame is, in decibels.
@@ -170,17 +175,17 @@ Parts follow(const Pieces &pieces, const QList<int> &languages, const Chances &s
         else parts << part;
     };
     Parts found, result;
-    QList<int> sure;
+    QList<Proof> proofs;
     for (size_t i = 0; i < path.size(); ++i) {
         const auto &piece = pieces[qsizetype(i)];
-        const int language = languages[qsizetype(path[i])];
+        const int language = languages[qsizetype(path[i])], length = piece.end - piece.start;
         merge(found, {piece.start, piece.end, language});
-        sure.resize(found.size());
-        const int length = piece.end - piece.start;
-        sure.last() += heardIn(piece, language, clear, silence) ? length : -length / against;
+        proofs.resize(found.size());
+        proofs.last().length += heardIn(piece, language, clear, silence) ? length : -length / against;
+        proofs.last().sure |= heardIn(piece, language, sure, silence);
     }
     for (qsizetype i = 0; i < found.size(); ++i)
-        merge(result, {found[i].start, found[i].end, spokenNear(found, sure, i) < enough ? languages.first() : found[i].language});
+        merge(result, {found[i].start, found[i].end, spoken(found, proofs, i) ? found[i].language : languages.first()});
     return result;
 }
 
@@ -211,8 +216,9 @@ Segments clip(const Segments &lines, int start, int end) {
             if (kept.tokens.isEmpty()) continue;
             if (kept.tokens.size() < line.tokens.size()) {
                 kept.text = QString::fromUtf8(text);
-                if (kept.tokens.first().time != line.tokens.first().time) kept.start = kept.tokens.first().time;
-                if (kept.tokens.last().time != line.tokens.last().time) kept.end = kept.tokens.last().time + 300;
+                // The times of words aren't exact, and lines must not overlap.
+                if (kept.tokens.first().time != line.tokens.first().time) kept.start = std::max(line.start, kept.tokens.first().time);
+                if (kept.tokens.last().time != line.tokens.last().time) kept.end = std::min(line.end, kept.tokens.last().time + 300);
             }
         } else if (!within((line.start + line.end) / 2)) continue;
         kept.start = std::max(kept.start, start);
@@ -259,7 +265,9 @@ Segments restore(const Segments &lines, const Parts &batch) {
             line.start = place(line.start);
             line.end = place(line.end);
             for (auto &token : line.tokens) token.time = token.time < 0 ? token.time : place(token.time);
-            if (line.start < line.end) result << line;
+            // Without a single letter, nobody said anything.
+            const bool said = std::any_of(line.text.cbegin(), line.text.cend(), [](QChar c) { return c.isLetterOrNumber(); });
+            if (said && line.start < line.end) result << line;
         }
         at += length + pause;
     }

@@ -111,6 +111,9 @@ int languages() {
     CHECK(quick({spanish, english, spanish, english}) == "0-3:1 3-6:0 6-9:1 9-12:0");
     CHECK(quick({spanish, english, english, english, english, english, spanish}) == "0-3:1 3-18:0 18-21:1");
     CHECK(quick({spanish, english, english, english, english, english, english, spanish, spanish}) == "0-21:0 21-27:1");
+    // Several shouts together can sound quite clear, but never very sure. Speech does at least once.
+    const std::vector<float> shout{.05f, .85f, .1f};
+    CHECK(quick({english, shout, shout, shout, english}) == "0-15:0" && quick({english, shout, spanish, shout, english}) == "0-3:0 3-12:1 12-15:0");
     // Music after a shout doesn't make it speech.
     CHECK(quick({english, spanish, unclear, unclear, unclear, english}) == "0-18:0");
     // Neither do screams between two shouts. Speech with music under it has more clear pieces.
@@ -143,6 +146,13 @@ int lines() {
     // Japanese has no spaces, and a character can be split into two tokens.
     const Segments japanese{line(0, 3000, {{0, "\xe3\x81\xaf"}, {900, "\xe3\x81"}, {1100, "\x84"}, {2000, "\xe3\x81\xa7"}})};
     CHECK(clip(japanese, 0, 1000)[0].text == QString::fromUtf8("はい") && clip(japanese, 1000, 3000)[0].text == QString::fromUtf8("で"));
+    // A word can seem to come after its line. The line still ends before the next one.
+    const Segments late{line(1000, 2000, {{1000, " One"}, {2500, " two"}, {5000, " three"}}), line(2000, 3000, {{2100, " Four"}})};
+    part = clip(late, 0, 4000);
+    CHECK(part.size() == 2 && part[0].text == " One two" && part[0].end == 2000 && part[1].start == 2000);
+    const Segments early{line(1000, 2000, {{1000, " One"}}), line(2000, 3000, {{100, " two"}, {1500, " three"}, {2500, " four"}})};
+    part = clip(early, 1200, 4000);
+    CHECK(part.size() == 1 && part[0].text == " three four" && part[0].start == 2000);
     // Without times for the words, a line belongs to where most of it is.
     const Segments untimed{{0, 4000, "Hello there", {}}};
     CHECK(clip(untimed, 0, 3000)[0].end == 3000 && clip(untimed, 3000, 9000).isEmpty());
@@ -166,6 +176,8 @@ int together() {
     CHECK(placed.size() == 4 && placed[0].start == 10500 && placed[1].text == QString::fromUtf8(" Buenos días"));
     CHECK(placed[1].start == 13000 && placed[1].end <= 14000 && placed[2].text == QString::fromUtf8(" Adiós") && placed[2].start == 20500);
     CHECK(placed[3].end == 26000 && placed[3].tokens.last().time == 26000);
+    // A model can write a row of signs for a sigh.
+    CHECK(restore({line(500, 2000, {{500, " ("}, {900, "(("}}), line(2000, 3000, {{2000, " ¿3?"}})}, groups[0]).size() == 1);
     return 0;
 }
 }
