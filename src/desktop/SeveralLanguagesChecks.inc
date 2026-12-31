@@ -1,13 +1,14 @@
 {
             // People speak English and Spanish in this video. The steps are the same with the pretend helper as with real models,
-            // which run only when asked for (PLAYER_QT_TRANSCRIPTION_TEST=several).
+            // which run only when asked for (PLAYER_QT_TRANSCRIPTION_TEST=several) and need a real video too.
             const bool real = kind == "several";
+            const auto recording = real ? qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_VIDEO") : originalFile;
             const int limit = real ? 900000 : 12000;
             const auto name = QStringLiteral("English and Spanish · Transcribed");
             QDir folder(QFileInfo(QSettings().fileName()).dir().filePath("several languages"));
             if (!folder.mkpath(".")) return false;
             const auto video = folder.filePath("Film.mkv");
-            if (QProcess::execute("ffmpeg", {"-nostdin", "-v", "error", "-i", originalFile, "-map", "0:v:0", "-map", "0:a:0",
+            if (QProcess::execute("ffmpeg", {"-nostdin", "-v", "error", "-i", recording, "-map", "0:v:0", "-map", "0:a:0",
                 "-metadata:s:a:0", "language=eng", "-c", "copy", video}) != 0) return false;
             player.open(video);
             if (!until("a video labeled English opens without subtitles", [&] {
@@ -117,7 +118,7 @@
                     return false;
                 took.restart();
                 QMetaObject::invokeMethod(item("createStart"), "clicked");
-                const auto whole = QStringLiteral("English · Translated from English and Spanish");
+                const auto whole = QStringLiteral("English · Translated from Spanish");
                 if (!until("both subtitles stay, and the translation is on", [&] {
                     return !creation->busy() && player.subtitleTracks.size() == 2 && selected(whole) && !byTitle(name).isEmpty();
                 }, nullptr, limit)) { qCritical() << creation->error() << player.subtitleTracks; return false; }
