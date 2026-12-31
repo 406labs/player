@@ -251,7 +251,7 @@ public:
                 }
             }
             result.compared &= any;
-            edge = exactEdge(*mine,edge,start,references,room).value_or(edge);
+            edge = exactEdge(*mine,edge,start,references,room,source.duration).value_or(edge);
         }
         if (stopped()) return std::nullopt;
         if (length(result.span) <= 0) result.span = found.span;

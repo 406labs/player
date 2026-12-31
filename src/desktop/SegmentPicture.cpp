@@ -1,10 +1,13 @@
 #include "SegmentPicture.h"
+#include "SegmentRules.h"
 #include <cmath>
 #include <set>
 
 namespace EpisodeAudio {
 // Two pictures are the same up to this difference. Other files have other subtitles, colors and compression.
 constexpr double same = 20;
+// Up to this one on average, they are clearly the same. More can be a card with another text.
+constexpr double clearlySame = 12;
 static double difference(const char *a, const char *b, int size) {
     int sum = 0;
     for (int i = 0; i < size; ++i) sum += qAbs(int(uchar(a[i]))-int(uchar(b[i])));
@@ -171,16 +174,53 @@ static QList<Span> betweenCuts(const View &mine, const Reference &other, Span st
     return spans;
 }
 
+// A dark picture proves nothing. Black frames are the same in all episodes, and scenes can start in the dark.
+static bool dark(const View &mine, int frame) {
+    static const QByteArray black(View::size,0);
+    return difference(mine.frames.constData()+qsizetype(frame)*View::size,black.constData(),View::size) <= same;
+}
+
 // This much of the picture on each side of a cut shows whether a segment starts or ends there.
 constexpr double beside = 1.5;
 
+// How many frames another episode has in a stretch, whether all of them clearly show the same picture, and when the last one is.
+// The text on a card can appear late, so a single frame with another picture is enough to tell them apart.
+struct Shown { int frames = 0; bool same = false; double last = 0; };
+static Shown shownIn(Span stretch, const View &mine, const Reference &other, const QList<Span> &without) {
+    Shown shown;
+    double sum = 0, most = 0;
+    for (const double at : other.view.times) {
+        const double time = at-other.later;
+        if (time < stretch.first || time >= stretch.second) continue;
+        const auto apart = difference(mine,other.view,other.later,{time-.001,time+.001},without);
+        if (!apart) continue;
+        ++shown.frames;
+        sum += *apart;
+        most = qMax(most,*apart);
+        shown.last = time;
+    }
+    shown.same = shown.frames && most <= same && sum/shown.frames <= clearlySame;
+    return shown;
+}
+
+// Whether another episode clearly shows that a segment goes on past a cut: it has the same cut, and the same picture on
+// both sides of it.
+static bool goesOn(double cut, const View &mine, bool start, const Reference &other, double inside) {
+    // Without this cut, where the frames in between do count. Cards that differ in their text only look the same without them.
+    const Span outside = start ? Span{cut-beside,cut-.01} : Span{cut+.01,cut+beside};
+    const int next = frameAt(mine.times,cut-.001)-start;
+    if (inside > same || next < 0 || dark(mine,next) || betweenCuts(mine,other,{cut,cut}).isEmpty()) return false;
+    return shownIn(outside,mine,other,betweenCuts(mine,other,outside)).same;
+}
+
 // How clearly a segment starts or ends at a cut: the picture is the same as in the others on its inside, and another one
-// on its outside. right is less when a part of the inside is different too, as next to the right cut.
+// on its outside. right is less when a part of the inside is different too, as next to the right cut. One episode can be
+// enough, but not when more of them show that the segment goes on. The ones that show neither don't speak against it.
 struct Clear { double cut = 0, right = 0; };
 constexpr double clearEnough = .25;
 static Clear clearAt(double time, const View &mine, bool start, const QList<Reference> &others) {
     Clear clear;
-    int count = 0;
+    int count = 0, with = 0, against = 0;
     for (const auto &other : others) {
         const Span before{time-beside,time-.01}, after{time-.01,time+beside};
         // Other cuts on the inside do count when they are elsewhere. That tells the right cut from the ones next to it.
@@ -188,7 +228,9 @@ static Clear clearAt(double time, const View &mine, bool start, const QList<Refe
         const auto outside = difference(mine,other.view,other.later,start ? before : after);
         if (!inside || !outside) continue;
         ++count;
+        if (goesOn(time,mine,start,other,*inside)) { ++against; continue; }
         if (*outside < same || *outside < 2**inside) continue;
+        ++with;
         const bool both = std::any_of(other.view.cuts.cbegin(),other.view.cuts.cend(),[&](const View::Cut &c) {
             return qAbs(c.time-time-other.later) <= .05;
         });
@@ -196,10 +238,10 @@ static Clear clearAt(double time, const View &mine, bool start, const QList<Refe
         clear.cut += points;
         clear.right += points*(1-*inside / *outside);
     }
-    return count ? Clear{clear.cut/count,clear.right/count} : Clear{};
+    return count && against <= with ? Clear{clear.cut/count,clear.right/count} : Clear{};
 }
 
-// Whether the picture moves. A still one proves nothing: the card with an episode's title is the same in all of them but
+// Whether the picture moves. A still one proves nothing either: the card with an episode's title is the same in all of them but
 // for its text.
 constexpr double moving = 5;
 static bool moves(const View &mine, Span during) {
@@ -213,12 +255,6 @@ static bool moves(const View &mine, Span during) {
         if (difference(mine.frames.constData()+qsizetype(a)*View::size,mine.frames.constData()+qsizetype(b)*View::size,View::size) >= moving) return true;
     }
     return false;
-}
-
-// A dark picture proves nothing either. Black frames are the same in all episodes, and scenes can start in the dark.
-static bool dark(const View &mine, int frame) {
-    static const QByteArray black(View::size,0);
-    return difference(mine.frames.constData()+qsizetype(frame)*View::size,black.constData(),View::size) <= same;
 }
 
 // Whether the file of another episode is over at a cut. It can also stop a little before it, on a picture that stays the
@@ -278,7 +314,46 @@ static std::optional<double> furtherEdge(const View &mine, double edge, bool sta
     return found;
 }
 
-std::optional<double> exactEdge(const View &mine, double edge, bool start, const QList<Reference> &others, Span room) {
+// Whether a later frame still shows the same picture, or a darker one while it fades out. Real fades stay below 1.5. The scenes
+// in the dark don't, although they are close to black.
+static bool fades(const View &mine, int from, int to) {
+    const auto pixel = [&](int frame, int i) { return double(uchar(mine.frames[qsizetype(frame)*View::size+i])); };
+    double both = 0, first = 0, apart = 0;
+    for (int i = 0; i < View::size; ++i) {
+        both += pixel(from,i)*pixel(to,i);
+        first += pixel(from,i)*pixel(from,i);
+    }
+    const double light = first > 0 ? qMin(1.,both/first) : 0;
+    for (int i = 0; i < View::size; ++i) apart += qAbs(pixel(to,i)-light*pixel(from,i));
+    return apart/View::size < 2;
+}
+
+// The credits can go on without music, such as on the logos of the studios. There is no cut at the end of a file, so they
+// go on until then when another episode clearly shows the same picture, and no other one shows something else.
+static bool untilFileEnd(const View &mine, double edge, const QList<Reference> &others, double duration) {
+    if (mine.span.second < duration-.05) return false;
+    double reached = edge, compared = edge, differs = duration;
+    for (const auto &other : others) {
+        const double over = qMin(duration,other.duration-other.later);
+        const auto between = betweenCuts(mine,other,{edge,over});
+        for (double from = edge, next; from < over; from = next) {
+            next = qMin(from+1,over);
+            const auto shown = shownIn({from,next},mine,other,between);
+            if (shown.frames && !shown.same) differs = qMin(differs,from);
+            if (!shown.same) break;
+            reached = qMax(reached,next);
+            compared = qMax(compared,shown.last);
+        }
+    }
+    reached = qMin(reached,differs);
+    if (reached <= edge || fileEdge(reached,duration) != duration) return false;
+    // The other files can be over a little sooner. Then the rest is the same picture or black, and no scene after the credits.
+    const int last = frameAt(mine.times,qMin(compared,differs)+rounding)-1;
+    for (int i = last+1; i < mine.times.size(); ++i) if (!fades(mine,last,i)) return false;
+    return last >= 0;
+}
+
+std::optional<double> exactEdge(const View &mine, double edge, bool start, const QList<Reference> &others, Span room, double duration) {
     // Of the cuts near the edge, the one with the same picture on its inside and another one on its outside.
     std::optional<double> found;
     QList<double> possible;
@@ -312,6 +387,7 @@ std::optional<double> exactEdge(const View &mine, double edge, bool start, const
         // What the sound has confirmed needs no proof from the picture.
         const double confirmed = start ? qMin(edge,found.value_or(edge)) : qMax(edge,found.value_or(edge));
         const auto further = furtherEdge(mine,confirmed,start,others,room);
+        if (!start && duration <= room.second && untilFileEnd(mine,further.value_or(confirmed),others,duration)) return duration;
         return further ? further : found;
     }
     // Without them, it's the only big cut near the edge. The sound is late more often than early.

@@ -310,6 +310,9 @@ ffmpeg -nostdin -loglevel error -f lavfi -i 'sine=f=300:d=3,volume=0.05' -f lavf
   -filter_complex '[0][1]concat=n=2:v=0:a=1' -ac 2 -c:a libmp3lame -q:a 2 -write_xing 0 "$tmp/Early/Songs/1 Estimate.mp3"
 tone 400 20 "$tmp/Early/Songs/3 Whole.flac"
 stop "$tmp/Early/Songs/3 Whole.flac" > "$tmp/Early/Songs/2 Cut.flac"
+# Three episodes that are the same, to skip from one to the next.
+mkdir "$tmp/Outros"
+for episode in 1 2 3; do cp "$tmp/Season 2/Intro.mkv" "$tmp/Outros/$episode.mkv"; done
 # A video followed by a song in one folder.
 mkdir "$tmp/Loudness/Mixed"
 ffmpeg -nostdin -loglevel error -i "$tmp/Loudness/Episode 1.mkv" -c:v copy -c:a aac "$tmp/Loudness/Mixed/01.mp4"
