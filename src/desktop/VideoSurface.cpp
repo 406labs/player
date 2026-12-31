@@ -1,9 +1,11 @@
+#include "PictureTaker.h"
 #include "Playback.h"
 #include "VideoSurface.h"
 #include <QOpenGLContext>
 #include <QOpenGLFramebufferObject>
 #include <QOpenGLFunctions>
 #include <QQuickOpenGLUtils>
+#include <memory>
 #include <mpv/render_gl.h>
 
 namespace {
@@ -12,7 +14,8 @@ public:
     VideoRenderer(Playback *player, VideoSurface::Counters *counters) : player(player), counters(counters) {}
     ~VideoRenderer() override {
         if (context) {
-            mpv_render_context_set_update_callback(context, nullptr, nullptr);
+            if (taker) taker.reset();
+            else mpv_render_context_set_update_callback(context, nullptr, nullptr);
             mpv_render_context_free(context);
         }
     }
@@ -33,15 +36,18 @@ public:
         QQuickOpenGLUtils::resetOpenGLState();
         if (!attempted) initialize();
         auto *fbo = framebufferObject();
+        std::unique_lock<std::mutex> alone;
+        if (taker) alone = taker->drawing();
         if (context) mpv_render_context_update(context);
+        const bool took = taker && taker->took();
         if (context && counters) {
             // Match the Swift MPVBridge definition of a new frame.
             mpv_render_frame_info info{};
             mpv_render_context_get_info(context, {MPV_RENDER_PARAM_NEXT_FRAME_INFO, &info});
             ++counters->renders;
             counters->size = fbo->size();
-            if ((info.flags & MPV_RENDER_FRAME_INFO_PRESENT)
-                && !(info.flags & (MPV_RENDER_FRAME_INFO_REPEAT | MPV_RENDER_FRAME_INFO_REDRAW)))
+            if (took || ((info.flags & MPV_RENDER_FRAME_INFO_PRESENT)
+                && !(info.flags & (MPV_RENDER_FRAME_INFO_REPEAT | MPV_RENDER_FRAME_INFO_REDRAW))))
                 ++counters->newFrames;
         }
         if (context && softwareSurface) {
@@ -124,7 +130,10 @@ private:
             QMetaObject::invokeMethod(player, [p = player, result] { p->fail(mpv_error_string(result)); }, Qt::QueuedConnection);
             return;
         }
-        mpv_render_context_set_update_callback(context, [](void *ctx) {
+        if (softwareSurface) taker = std::make_unique<PictureTaker>(context, [p = player] {
+            QMetaObject::invokeMethod(p, &Playback::frameRequested, Qt::QueuedConnection);
+        });
+        else mpv_render_context_set_update_callback(context, [](void *ctx) {
             auto *p = static_cast<Playback *>(ctx);
             QMetaObject::invokeMethod(p, &Playback::frameRequested, Qt::QueuedConnection);
         }, player);
@@ -137,6 +146,8 @@ private:
     VideoSurface::Counters *counters;
     bool hasMedia = false, hidden = false;
     mpv_render_context *context = nullptr;
+    // Only when mpv draws in software. With the graphics card, only the thread that draws may take a picture.
+    std::unique_ptr<PictureTaker> taker;
     bool attempted = false, softwareSurface = false;
     QByteArray pixels;
 };

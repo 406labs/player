@@ -151,6 +151,8 @@
             };
             const int rounds = qMax(1, qEnvironmentVariableIntValue("PLAYER_QT_FIRST_PICTURE_ROUNDS"));
             bool right = true;
+            GivenUp givenUp(player);
+            int all = 0, slow = 0;
             for (const bool busy : {false, true}) for (const auto &[name, number, before, open, saved, place, interrupted] : ways) {
                 int openings = 0, wrong = 0, pictures = 0;
                 std::vector<double> wrongFor, shown, plays;
@@ -158,6 +160,7 @@
                     if (before ? !playOther(before) : !close()) return false;
                     if (!save(episode(number), saved)) return false;
                     const auto normal = interrupt(interrupted);
+                    givenUp.again();
                     const auto found = watch(number, place, busy, open);
                     if (!found) return false;
                     if (interrupted && !interruptions) {
@@ -165,6 +168,8 @@
                         return false;
                     }
                     ++openings;
+                    ++all;
+                    slow += givenUp.again();
                     if (found->wrong) ++wrong;
                     pictures += found->wrong;
                     wrongFor.push_back(found->wrongFor);
@@ -189,6 +194,12 @@
                 } else qInfo().noquote() << "PASS no picture from another place shows first with" << line;
             }
             if (!right) return false;
+            // Leaves room for a slow computer.
+            if (qmlContext(&root)->contextProperty("prefs").value<QObject *>()->property("softwareVideo").toBool()) {
+                const bool taken = slow * 4 <= all;
+                (taken ? qInfo() : qCritical()) << (taken ? "PASS" : "FAIL") << "software video opens without waiting for the window. mpv gave up in" << slow << "of" << all << "openings";
+                if (!taken) return false;
+            }
 
             // The same for a jump right after another one, with a change of tracks in between. mpv then gets the first jump
             // again, together with the change. In the last ways mpv is late, so it gets that one and the second jump
