@@ -1,5 +1,6 @@
 #include "Smoke.h"
 #include "DesktopMedia.h"
+#include "DriveStream.h"
 #include "DesktopMenus.h"
 #include "AppIcon.h"
 #include "OnlineSubtitlesChecks.h"

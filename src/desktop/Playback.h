@@ -3,6 +3,7 @@
 #include "AudioEqualizer.h"
 #include "DelayedSettings.h"
 #include "DriveQuestion.h"
+#include "DriveStream.h"
 #include "Loudness.h"
 #include "MediaFile.h"
 #include "PlaybackStore.h"
@@ -270,6 +271,8 @@ signals:
     void lookUpChanged();
 private:
     struct Deck {
+        // Reads its files. It outlives the client.
+        std::unique_ptr<DriveStream> files;
         std::unique_ptr<mpv_handle, decltype(&mpv_terminate_destroy)> client{mpv_create(), mpv_terminate_destroy};
         // Reads the time for a mark. It has its own events, so waiting for one here leaves the client's alone.
         std::unique_ptr<mpv_handle, decltype(&mpv_destroy)> reader{nullptr, mpv_destroy};

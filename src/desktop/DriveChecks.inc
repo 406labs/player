@@ -232,4 +232,5 @@
             silent = false;
             if (!until("a dragged file counts as playable once its drive answers", [&] { return player.draggedOpens; })) return false;
 #include "OpeningChecks.inc"
+#include "DriveStreamChecks.inc"
             DriveQuestion::asking = {};

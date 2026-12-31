@@ -173,6 +173,20 @@ if(BUILD_TESTING)
         set_target_properties(drive-watch PROPERTIES PREFIX "")
         target_link_libraries(drive-watch PRIVATE ${CMAKE_DL_LIBS})
     endif()
+    add_executable(drive-stream-tests DriveStreamTests.cpp DriveStream.cpp DriveStream.h)
+    target_include_directories(drive-stream-tests PRIVATE "${MPV_INCLUDE_DIR}" "${AVFORMAT_INCLUDE_DIR}")
+    target_link_libraries(drive-stream-tests PRIVATE Qt6::Core media-process "${MPV_LIBRARY}" "${avformat_LIBRARY}")
+    foreach(part formats stuck files)
+        add_test(NAME drive-stream-${part} COMMAND drive-stream-tests ${part})
+    endforeach()
+    if(WIN32)
+        add_test(NAME drive-stream-reads COMMAND drive-stream-tests reads)
+    else()
+        # Tells every read apart, while Windows only counts them.
+        add_library(drive-reads MODULE DriveReads.c)
+        target_link_libraries(drive-reads PRIVATE ${CMAKE_DL_LIBS})
+        add_test(NAME drive-stream-reads COMMAND drive-stream-tests reads "$<TARGET_FILE:drive-reads>")
+    endif()
     add_executable(quitting-tests QuittingTests.cpp Quitting.h)
     target_link_libraries(quitting-tests PRIVATE Qt6::Core media-process)
     add_test(NAME quitting COMMAND quitting-tests)
@@ -284,7 +298,7 @@ if(BUILD_TESTING)
     add_test(NAME menu-bar COMMAND menu-bar-tests)
     set_tests_properties(menu-bar PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
-add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h MediaFile.cpp MediaFile.h DriveQuestion.h DelayedSettings.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
+add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h MediaFile.cpp MediaFile.h DriveQuestion.h DriveStream.cpp DriveStream.h DelayedSettings.h PlaybackErrors.cpp PlaybackErrors.h History.cpp History.h Navigation.cpp Navigation.h ABLoop.cpp ABLoop.h
     DesktopMedia.cpp DesktopMedia.h DesktopMenus.cpp DesktopMenus.h MenuBarStrip.cpp MenuBarStrip.h EditCommands.cpp EditCommands.h SingleInstance.cpp SingleInstance.h Quitting.h
     WindowPlacement.cpp WindowPlacement.h
     AudioWaveform.cpp AudioWaveform.h WaveformBuffer.h AudioDecoder.cpp AudioDecoder.h
