@@ -106,10 +106,11 @@ public:
         }
         return "nothing happens";
     }
-    // Goes back to the start of the file, or stays where it is if mpv can't.
-    void rewind() const {
+    // Has mpv take over what it learned while it read the file, which it does before it reports a jump.
+    void takeOver() const {
+        drop();
         command({"seek", "0", "absolute+exact"});
-        for (QElapsedTimer clock = started(); clock.elapsed() < 2000 && (get("seeking") != "no" || get("time-pos").toDouble() > .5);) next(.005);
+        for (QElapsedTimer clock = started(); clock.elapsed() < 2000 && next(.05)->event_id != MPV_EVENT_SEEK;);
     }
     // Reads the whole file into memory, or as much as mpv wants to.
     void finishReading() const { waitUntil([this] { drop(); return get("demuxer-cache-idle") == "yes"; }, {}); }
@@ -121,30 +122,33 @@ private:
 };
 
 // Everything about a file that Player could show or use.
-QStringList describe(const Mpv &mpv, const QString &path) {
+QStringList describe(bool own, const QString &path) {
+    const Mpv mpv(own);
     QStringList all{"opens: " + mpv.opens(path)};
-    const auto add = [&](const std::initializer_list<const char *> &names) {
+    const auto add = [&](const std::initializer_list<const char *> &names, const Mpv &mpv) {
         // mpv names what a list or an edit list contains after the address it got for that. Player doesn't open what a list contains.
         for (const char *name : names) all += name + QString(": ") + mpv.get(name).remove("drive://").replace("\\\\", "/").replace('\\', '/');
     };
     add({"path", "filename", "media-title", "file-size", "file-format", "duration", "track-list", "chapter-list", "metadata", "demuxer-start-time",
-         "container-fps", "seekable", "partially-seekable", "current-tracks/video/ff-index", "audio-params/channels", "cache"});
+         "container-fps", "seekable", "partially-seekable", "current-tracks/video/ff-index", "audio-params/channels", "cache"}, mpv);
     if (!all[0].endsWith("plays")) return all;
     mpv.command({"seek", "3", "absolute+exact"});
     mpv.starts({}, 2);
     mpv.command({"seek", "100", "absolute-percent+exact"});
     // Whether it's read to its end. mpv 0.41 doesn't always notice that it has also played it to there, no matter who reads.
     all += waitUntil([&] { mpv.drop(); return mpv.get("demuxer-cache-state").contains("\"eof\":true"); }, {}) ? "read to its end" : "not read to its end";
-    // mpv only estimates how long some files are, and corrects that as it reads on, no matter who reads. It takes over
-    // the last correction a moment after the end, but always before it has finished a jump from there.
-    mpv.rewind();
-    add({"duration"});
-    // Player opens a file right at its saved place.
-    mpv.drop();
-    mpv.command({"loadfile", path.toUtf8(), "replace", "-1", "pause=yes,start=1.3"});
-    mpv.starts(path, 2);
+    // mpv only estimates how long some files are, and corrects that while it reads on, no matter who reads.
+    mpv.takeOver();
+    add({"duration"}, mpv);
+    // Player opens a file right at its saved place. An mpv of its own has no picture left from before.
+    const Mpv later(own);
+    later.command({"loadfile", path.toUtf8(), "replace", "-1", "pause=yes,start=1.3"});
+    later.starts(path, 2);
     // A list goes on to a file of its own, which gets neither of these and plays.
-    if (mpv.opened() == path) add({"time-pos", "video-frame-info/picture-type"});
+    if (later.opened() != path) return all;
+    // mpv reports the start a moment before its first picture. Some raw files get none there, no matter who reads.
+    if (later.get("vo-configured") == "yes") waitUntil([&] { return later.get("video-frame-info/picture-type") != "(none)"; }, {});
+    add({"time-pos", "vo-configured", "video-frame-info/picture-type"}, later);
     return all;
 }
 
@@ -280,14 +284,14 @@ int formats(const QString &folder) {
     CHECK(referring.made);
     int failed = 0;
     for (const auto &path : files + referring.files) {
-        const auto today = describe(Mpv(false), path), own = describe(Mpv(true), path);
+        const auto today = describe(false, path), own = describe(true, path);
         if (today == own) continue;
         ++failed;
         qCritical().noquote() << "FAIL" << QFileInfo(path).fileName();
         for (qsizetype i = 0; i < qMax(today.size(), own.size()); ++i)
             if (today.value(i) != own.value(i)) qCritical().noquote() << "   mpv reads: " << today.value(i) << "\n   Player reads:" << own.value(i);
     }
-    const auto parts = describe(Mpv(true), linked + "/linked.mkv");
+    const auto parts = describe(true, linked + "/linked.mkv");
     CHECK(parts.contains("duration: 18.000000"), << parts);
     qInfo("%lld files are the same", (long long)(files.size() + referring.files.size() - failed));
     return failed;
@@ -716,7 +720,7 @@ int main(int argc, char **argv) {
     };
     if (what == "speed") return speed(paths(2));
     if (what == "tell") {
-        for (const auto &path : paths(3)) qInfo().noquote() << describe(Mpv(way == "new"), path).join('\n');
+        for (const auto &path : paths(3)) qInfo().noquote() << describe(way == "new", path).join('\n');
         return 0;
     }
     QTemporaryDir made;
