@@ -327,7 +327,8 @@ ffmpeg -nostdin -loglevel error -i "$tmp/Jumps/2 Whole.mp4" -t 1 -map 0:v -map 0
 cp "$tmp/Early/1 Subtitle.mkv" "$tmp/Jumps/Whole/4 Longer.mkv"
 cp "$tmp/Early/Songs/3 Whole.flac" "$tmp/Jumps/Whole/6 Song.flac"
 cp "$tmp/Early/Songs/3 Whole.flac" "$tmp/Jumps/Whole/9 Last.flac"
-ffmpeg -nostdin -loglevel error -i "$tmp/Early/Songs/3 Whole.flac" -c copy "$tmp/Jumps/Whole/8 Song.mkv"
+# At this sample rate mpv finds nothing at the exact end of the song.
+ffmpeg -nostdin -loglevel error -i "$tmp/Early/Songs/3 Whole.flac" -c:a flac -ar 44100 "$tmp/Jumps/Whole/8 Song.mkv"
 ffmpeg -nostdin -loglevel error -i "$tmp/Early/Songs/3 Whole.flac" -c:a aac "$tmp/Jumps/Whole/7 Song.m4a"
 cp "$tmp/Jumps/2 Whole.mp4" "$tmp/Jumps/Whole/5 Last.mp4"
 # A video followed by a song in one folder.
