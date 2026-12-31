@@ -68,6 +68,8 @@ int simulateHelper() {
     CHECK(pcm.size() >= 31990);
     if (qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST") == "fixture") {
         std::printf("{\"event\":\"progress\",\"pass\":1,\"percent\":20}\n");
+        const bool several = request["several"].toBool();
+        if (several) std::printf("{\"event\":\"part\",\"language\":\"es\",\"percent\":40}\n");
         std::fflush(stdout);
         if (qEnvironmentVariableIsSet("PLAYER_TEST_WAIT")) return waitForCancellation();
         if (request["enhanced"].toBool())
@@ -77,7 +79,9 @@ int simulateHelper() {
         result.write("1\n00:00:01,000 --> 00:00:03,000\nA generated line.\n\n"
                      "2\n00:00:05,000 --> 00:00:08,000\nAnother line.\n\n");
         result.close();
-        std::printf("{\"event\":\"done\",\"language\":\"en\"}\n");
+        QFile languages("languages.json");
+        CHECK(!several || (languages.open(QFile::WriteOnly) && languages.write("[[5000,8000,\"es\"]]") > 0));
+        std::printf("{\"event\":\"done\",\"language\":\"en\",\"others\":[%s]}\n", several ? "\"es\"" : "");
         return 0;
     }
     if (qEnvironmentVariableIsSet("PLAYER_TEST_SOUNDS")) return transcribeSounds(pcm.readAll());
