@@ -116,6 +116,9 @@ int main(int argc, char **argv) {
     QProcess other;
     const auto busy = start(other, "work", speech);
     CHECK(QFileInfo(busy).isDir() && noted() == 7);
+    // A failed check can name it, with what it was asked to do.
+    const auto programs = stillRunning();
+    CHECK(programs.value(0).startsWith(QString("process %1 has been running for ").arg(other.processId())) && programs[0].contains(" work "));
     // So is this one.
     auto mine = std::make_unique<JobFolder>(speech);
     CHECK(mine->isValid() && noted() == 8);

@@ -120,6 +120,7 @@ Playback::Deck *Playback::addDeck() {
     deck.equalizer->setVolume(level);
     deck.equalizer->setSound(sound);
     if (mpv_initialize(mpv) < 0) { decks.pop_back(); return nullptr; }
+    deck.files = DriveStream::attach(mpv);
     deck.reader.reset(mpv_create_weak_client(mpv, "reader"));
     // It only wants answers. Events nobody takes would fill its queue.
     for (int event = MPV_EVENT_START_FILE; deck.reader && event <= MPV_EVENT_HOOK; ++event)

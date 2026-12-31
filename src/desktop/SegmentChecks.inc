@@ -354,6 +354,14 @@
                     segments->active() == 0 && feedbackMessage->property("text") == "Intro skipped";
             })) return false;
             {
+                // A failure says which programs still run. On GitHub's Windows runner, FFmpeg can do its work and then
+                // never end (#405).
+                auto &plainUntil = until;
+                auto until = [&](const char *name, auto passed) {
+                    if (plainUntil(name, passed)) return true;
+                    for (const auto &line : stillRunning()) qCritical().noquote() << line;
+                    return false;
+                };
                 // With a store, it also prepares the episode after this one.
                 const auto file = QFileInfo(originalFile).dir().filePath("Pair/Pair S01E0%1.mkv");
                 QTemporaryDir store;

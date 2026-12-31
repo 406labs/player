@@ -1,5 +1,6 @@
 #include "Smoke.h"
 #include "DesktopMedia.h"
+#include "DriveStream.h"
 #include "DesktopMenus.h"
 #include "AppIcon.h"
 #include "OnlineSubtitlesChecks.h"
@@ -11,6 +12,7 @@
 #include "MediaExtraction.h"
 #include "ClipExport.h"
 #include "Segments.h"
+#include "StuckProgram.h"
 #include "FinderTracking.h"
 #include <QFile>
 #include "SubtitleSync.h"

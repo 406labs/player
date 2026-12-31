@@ -1,5 +1,7 @@
 #pragma once
 // Tells where a program that a test waits for is stuck. GitHub's computers are gone before anyone can look.
+#include <QCoreApplication>
+#include <QProcess>
 #include <QStringList>
 #ifdef Q_OS_WIN
 #include <QLibrary>
@@ -77,5 +79,28 @@ QStringList whereStuck([[maybe_unused]] qint64 program) {
     CloseHandle(process);
 #endif
     return lines;
+}
+
+// The programs that this one started and that still run: the process, for how long, and what they were asked to do.
+// For a check that waits for something in Player that doesn't say which program it's waiting for.
+[[maybe_unused]] QStringList stillRunning() {
+    const auto own = QString::number(QCoreApplication::applicationPid());
+    QProcess list;
+#ifdef Q_OS_WIN
+    list.start("powershell", {"-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter 'ParentProcessId=" + own + "' | ForEach-Object {"
+        " '{0} " + own + " {1:f0}s {2}' -f $_.ProcessId, ((Get-Date) - $_.CreationDate).TotalSeconds, $_.CommandLine }"});
+#else
+    list.start("ps", {"-axww", "-o", "pid=,ppid=,etime=,args="});
+#endif
+    const auto listing = list.processId();
+    if (!list.waitForFinished(60000)) return {"can’t list the programs: " + list.errorString()};
+    QStringList lines;
+    for (const auto &line : QString::fromLocal8Bit(list.readAllStandardOutput()).split('\n', Qt::SkipEmptyParts)) {
+        const auto program = line.simplified().split(' ');
+        if (program.value(1) != own || program[0].toLongLong() == listing) continue;
+        lines << "process " + program[0] + " has been running for " + program.mid(2).join(' ');
+        for (const auto &thread : whereStuck(program[0].toLongLong())) lines << "  " + thread;
+    }
+    return lines.isEmpty() ? QStringList{"no program is running"} : lines;
 }
 }
