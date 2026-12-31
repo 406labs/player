@@ -42,7 +42,8 @@ static constexpr uint64_t cacheReply = 15;
 static constexpr uint64_t holdReply = 16;
 static constexpr uint64_t texturesReply = 13;
 static constexpr uint64_t pauseChangedReply = 14;
-// Playback.h has 16 and 17. The number of the read follows in the higher bits.
+static constexpr uint64_t textScaleReply = 17;
+// The number of the read follows in the higher bits. Playback.h has 19.
 static constexpr uint64_t trackListReply = 18;
 // The number of the seek follows in the higher bits.
 static constexpr uint64_t seekReply = 10, positionReply = 11, endedReply = 12;
@@ -304,10 +305,44 @@ void Playback::saveScreenshot(const QString &folder, bool withSubtitles) {
     }, [=](bool usable) {
         // Let mpv capture the current frame and number repeated shots without overwriting.
         const char *args[] = {"screenshot", withSubtitles ? "subtitles" : "video", nullptr};
-        if (!usable || mpv_set_property_string(handle(), "screenshot-dir", folder.toUtf8().constData()) < 0 ||
-            mpv_command_async(handle(), screenshotReply, args) < 0)
-            fail(tr("Couldn’t save the screenshot. Check the folder in Settings → Video."));
+        if (usable && mpv_set_property_string(handle(), "screenshot-dir", folder.toUtf8().constData()) >= 0) {
+            if (withSubtitles) textScaleForScreenshot();
+            if (mpv_command_async(handle(), screenshotReply, args) >= 0) {
+                ++shotsToTake;
+                ++shotsToSave;
+                return;
+            }
+            screenshotTaken();
+        }
+        fail(tr("Couldn’t save the screenshot. Check the folder in Settings → Video."));
     });
+}
+void Playback::setTextScale(double scale) {
+    if (panelTextScale == scale) return;
+    panelTextScale = scale;
+    if (!plainTextScale) applyTextScale();
+}
+void Playback::applyTextScale(quint64 reply) {
+    int withWindow = panelTextScale == 0;
+    double scale = withWindow ? 1 : panelTextScale;
+    mpv_set_property_async(videoHandle(), 0, "sub-scale-with-window", MPV_FORMAT_FLAG, &withWindow);
+    mpv_set_property_async(videoHandle(), reply, "sub-scale", MPV_FORMAT_DOUBLE, &scale);
+}
+void Playback::textScaleForScreenshot() {
+    // A screenshot has no black bars, so its text is as large with a panel as without one. mpv draws both with the same
+    // setting. It says when it has the picture, and saving that can take much longer.
+    if (panelTextScale == 0 || panelTextScale == 1 || plainTextScale) return;
+    plainTextScale = pictureHeld = true;
+    emit frameRequested();
+    mpv_request_log_messages(videoHandle(), "v");
+    double scale = 1;
+    mpv_set_property_async(videoHandle(), 0, "sub-scale", MPV_FORMAT_DOUBLE, &scale);
+}
+void Playback::screenshotTaken() {
+    if (shotsToTake || !plainTextScale) return;
+    plainTextScale = false;
+    mpv_request_log_messages(videoHandle(), "no");
+    applyTextScale(textScaleReply);
 }
 void Playback::fail(QString message) { error = std::move(message); emit changed(); }
 void Playback::rendererReady(bool software) {
@@ -1729,6 +1764,7 @@ void Playback::awaitOpening(const QString &path) {
     awaitedParts = 0;
     openingDelay.start();
     setOpeningName({});
+    emit openingStarted();
 }
 void Playback::finishOpening() {
     // A file can open or close while another one waits for its drive.
@@ -2375,7 +2411,21 @@ void Playback::drain() {
     for (size_t i = 0; i < decks.size(); ++i) for (auto &deck = *decks[i];;) {
         mpv_event *event = mpv_wait_event(deck.client.get(), 0);
         if (event->event_id == MPV_EVENT_NONE) break;
+        if (event->event_id == MPV_EVENT_LOG_MESSAGE) {
+            if (shotsToTake && QByteArray(static_cast<mpv_event_log_message *>(event->data)->text).startsWith("Starting screenshot")) {
+                --shotsToTake;
+                screenshotTaken();
+            }
+            continue;
+        }
+        if (event->event_id == MPV_EVENT_SET_PROPERTY_REPLY && event->reply_userdata == textScaleReply) {
+            if (!plainTextScale && std::exchange(pictureHeld, false)) emit frameRequested();
+            continue;
+        }
         if (event->event_id == MPV_EVENT_COMMAND_REPLY && event->reply_userdata == screenshotReply) {
+            // Also when mpv didn't say that it had the picture.
+            shotsToTake = qMin(shotsToTake, --shotsToSave);
+            screenshotTaken();
             if (event->error < 0) fail(tr("Couldn’t save the screenshot. Check the folder in Settings → Video."));
             else emit indicatorRequested("camera", tr("Screenshot saved"), -1);
             continue;

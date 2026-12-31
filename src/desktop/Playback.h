@@ -60,6 +60,8 @@ class Playback : public QObject {
     Q_PROPERTY(bool hasVideo MEMBER hasVideo NOTIFY tracksChanged)
     Q_PROPERTY(bool audioOnly READ audioOnly NOTIFY tracksChanged)
     Q_PROPERTY(double videoAspect MEMBER videoAspect NOTIFY changed)
+    // While a panel is open, text goes by the height of the picture times this, and not by the window's. 0 without one.
+    Q_PROPERTY(double textScale READ textScale WRITE setTextScale)
     Q_PROPERTY(QStringList aspectRatios MEMBER aspectRatios CONSTANT)
     Q_PROPERTY(int aspectIndex MEMBER aspectIndex NOTIFY changed)
     Q_PROPERTY(QString nextFile MEMBER nextFile NOTIFY completionChanged)
@@ -95,7 +97,7 @@ class Playback : public QObject {
 public:
     // The second subtitle's requests carry this in the low byte and the open file's number above it, like seeks.
     // Its decisions wait until mpv has answered all of the open file's requests.
-    static constexpr uint64_t secondReply = 17;
+    static constexpr uint64_t secondReply = 19;
     Playback(PreviewImages *images, History &history, bool headless);
     History &history;
     void attachTVmaze(TVmaze &service);
@@ -153,6 +155,10 @@ public:
     QString openingName;
     // The file is shorter than its saved place, so mpv's first picture comes from its end and not from where it opens.
     bool pictureHidden = false;
+    // The screen keeps its picture while mpv draws text in another size for a screenshot.
+    bool pictureHeld = false;
+    double textScale() const { return panelTextScale; }
+    void setTextScale(double scale);
     // Shows a place, such as a line that was found in another episode. History, the place saved for that file and
     // automatic skips stay out of it until the viewer keeps watching there.
     Q_INVOKABLE void lookUp(const QString &path, double seconds);
@@ -274,6 +280,8 @@ signals:
     // Explicit actions and automatic power profile changes share the playback card.
     void indicatorRequested(QString symbol, QString text, double progress);
     void seekRequested(double target, bool forward);
+    // A file has been chosen, which Player may still have to find.
+    void openingStarted();
     // Next is the file that follows, or empty without one.
     void mediaChanging(const QString &next);
     void mediaReady();
@@ -660,6 +668,13 @@ private:
     DriveQuestion choosing, dragging, following, restoring, scanning;
     // Subtitles to load, and screenshots.
     DriveQuestions adding, capturing;
+    void applyTextScale(quint64 reply = 0);
+    void textScaleForScreenshot();
+    void screenshotTaken();
+    double panelTextScale = 0;
+    // Screenshots mpv still has to take, and those it hasn't saved yet.
+    int shotsToTake = 0, shotsToSave = 0;
+    bool plainTextScale = false;
     // How often the viewer has chosen subtitles.
     int subtitleChoices = 0;
     bool ready = false;
