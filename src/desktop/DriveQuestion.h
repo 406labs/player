@@ -4,6 +4,8 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFileInfo>
+#include <QList>
 #include <QSemaphore>
 #include <QThreadPool>
 #include <functional>
@@ -43,8 +45,39 @@ public:
     // For more than a quick look, such as reading a folder. The answer always arrives through the event loop.
     template<typename Work, typename Done>
     void askLater(Work work, Done done) { start(std::move(work), std::move(done), false); }
+    // For an answer that someone else brings: passes it on, unless something else was asked or this was dropped by then.
+    template<typename Done>
+    auto expect(Done done) {
+        return [this, done = std::move(done), token = std::weak_ptr<char>(current = std::make_shared<char>())](auto &&...answer) {
+            if (token.expired()) return;
+            current.reset();
+            done(std::forward<decltype(answer)>(answer)...);
+        };
+    }
     void drop() { current.reset(); }
     bool waiting() const { return bool(current); }
+
+    // For work whose result nobody needs, such as deleting a folder.
+    template<typename Work>
+    static void hand(Work work) {
+        threads().start([work = std::move(work)]() mutable {
+            if (asking) asking();
+            work();
+        });
+    }
+    // Where a file dialog can start, because it looks there without asking anyone: in this folder, or the nearest one
+    // that exists. A drive that doesn't answer has it start at home instead.
+    static QString startFolder(const QString &folder) {
+        QString start;
+        DriveQuestion question;
+        question.ask([folder] {
+            for (QFileInfo nearest(folder);; nearest = QFileInfo(nearest.path())) {
+                if (nearest.isDir()) return nearest.filePath();
+                if (nearest.path() == nearest.filePath()) return QString();
+            }
+        }, [&start](const QString &found) { start = found; });
+        return start.isEmpty() ? QDir::homePath() : start;
+    }
 
 private:
     template<typename Work, typename Done>
@@ -61,13 +94,11 @@ private:
             bool late = false, taken = false;
         };
         const auto reply = std::make_shared<Reply>();
-        const auto deliver = [this, reply, done = std::move(done), token = std::weak_ptr<char>(current = std::make_shared<char>())] {
+        // Once nobody waits for the answer any more, this question may be gone too.
+        const auto deliver = [reply, receive = expect(std::move(done))] {
             if (std::exchange(reply->taken, true)) return;
             if (reply->late) --unanswered;
-            // Nobody waits for it any more, and then this question may be gone too.
-            if (token.expired()) return;
-            current.reset();
-            done(std::move(*reply->answer));
+            receive(std::move(*reply->answer));
         };
         threads().start([reply, run = std::move(run), deliver, wanted = Wanted(current), app = QCoreApplication::instance()]() mutable {
             if (asking) asking();
@@ -107,6 +138,25 @@ private:
     static inline qint64 waited = 0;
     static inline int unanswered = 0;
     std::shared_ptr<char> current;
+};
+
+// Things to find out for one owner that don't take each other's place.
+class DriveQuestions {
+public:
+    template<typename Work, typename Done>
+    void ask(Work work, Done done) {
+        const auto question = std::make_shared<DriveQuestion>();
+        open.append(question);
+        question->ask(std::move(work), [this, asked = std::weak_ptr(question), done = std::move(done)](auto &&answer) {
+            open.removeOne(asked.lock());
+            done(std::forward<decltype(answer)>(answer));
+        });
+    }
+    void drop() { open.clear(); }
+    bool waiting() const { return !open.isEmpty(); }
+
+private:
+    QList<std::shared_ptr<DriveQuestion>> open;
 };
 
 // Whether two names mean the same file. Goes by the names alone, so it doesn't ask the drive.

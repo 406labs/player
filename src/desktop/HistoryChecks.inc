@@ -425,11 +425,14 @@
             const auto lost = again + "/Show/Season 3/Show S03E99.mkv";
             history.opened(lost, 12, 0, {}, false, {}, {}, mountedAt(again)().first());
             history.opened(again + "/Show/Season 3/Show S03E07.mkv", 12, 0, {}, false, {}, {}, mountedAt(again)().first());
-            if (history.relocate(again + "/Show/Season 3", again + "/Show")) {
+            bool relocated = true;
+            history.relocate(again + "/Show/Season 3", again + "/Show", [&relocated](bool found) { relocated = found; });
+            if (relocated) {
                 qCritical("FAIL History attached a folder without its files");
                 return false;
             }
-            if (!history.relocate(again + "/Show/Season 3", renamed)) return false;
+            history.relocate(again + "/Show/Season 3", renamed, [&relocated](bool found) { relocated = found; });
+            if (!relocated) return false;
             if (!until("a located folder resumes where History left off and leaves files it lacks", [&] {
                 const auto groups = history.groups();
                 if (groups.size() != 2) return false;

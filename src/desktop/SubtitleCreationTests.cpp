@@ -76,7 +76,7 @@ int main(int argc, char **argv) {
     PlaybackRecord record;
     QVariantList audio, texts;
     std::function<void()> refresh;
-    const auto attach = [&](const GeneratedSubtitle &result, bool select) {
+    const auto attach = [&](const GeneratedSubtitle &result, bool select, const auto &done) {
         record.rememberGenerated(result);
         bool known = false;
         for (auto &entry : texts) {
@@ -94,7 +94,7 @@ int main(int argc, char **argv) {
             texts.append(fields);
         }
         refresh();
-        return true;
+        done(true);
     };
     LocalTranscription transcription(speech, record, attach, helper, dir.filePath("transcriptions"));
     LocalTranslation translation(translators, record, attach, helper, dir.filePath("translations"));

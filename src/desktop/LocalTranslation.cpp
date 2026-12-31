@@ -110,6 +110,7 @@ double LocalTranslation::progress() const {
 void LocalTranslation::cancel() { stop(); }
 
 void LocalTranslation::stop(const QString &reason) {
+    asking.drop();
     auto retired = std::move(job);
     MediaExtraction::stop(extractor);
     MediaExtraction::stop(process, retired ? std::move(retired->stage) : nullptr);
@@ -131,20 +132,23 @@ void LocalTranslation::start(const QVariantMap &track, const QString &from, cons
     if (models.busy()) { stop(tr("Wait for the model to finish preparing.")); return; }
     const auto id = models.preferred();
     if (models.resolve(id).path.isEmpty()) { stop(tr("Download or link a translation model first.")); return; }
-    const auto source = GeneratedSubtitle::fingerprint(media, track.value("external").toString());
-    if (source.isEmpty()) { stop(tr("The selected subtitle file is unavailable.")); return; }
     job = std::make_unique<Job>();
     job->track = track;
     job->select = select;
     job->certain = certain;
-    job->fingerprint = source;
     job->from = from;
     job->to = to;
     job->modelId = id;
     failure.clear();
-    message.clear();
+    message = tr("Reading subtitles…");
     last = {};
-    prepare();
+    asking.ask([media = media, external = track.value("external").toString()] { return GeneratedSubtitle::fingerprint(media, external); },
+               [this](const QString &source) {
+        if (source.isEmpty()) { stop(tr("The selected subtitle file is unavailable.")); return; }
+        job->fingerprint = source;
+        prepare();
+    });
+    if (asking.waiting()) emit changed();
 }
 
 void LocalTranslation::prepare() {
@@ -153,7 +157,6 @@ void LocalTranslation::prepare() {
     models.setInUse(job->modelId, false);
     const auto args = MediaExtraction::input(media, job->track, false);
     if (args.isEmpty()) { stop(tr("The selected subtitle track is unavailable.")); return; }
-    message = tr("Reading subtitles…");
     SubtitleSource::extract(this, extractor, args, job->track,
                             [this](const QByteArray &srt, const QByteArray &) { translate(srt); });
     emit changed();
@@ -224,11 +227,16 @@ void LocalTranslation::translate(const QByteArray &source) {
 }
 
 void LocalTranslation::finish() {
-    if (!job->model.current() ||
-        job->fingerprint != GeneratedSubtitle::fingerprint(media, job->track.value("external").toString())) {
-        stop(tr("The video, subtitle file or model changed. Try again."));
-        return;
-    }
+    asking.ask([media = media, external = job->track.value("external").toString(), wanted = job->fingerprint, model = job->model] {
+        const bool same = model.current() && wanted == GeneratedSubtitle::fingerprint(media, external);
+        return same ? GeneratedSubtitle::fingerprint(media, {}) : QString();
+    }, [this](const QString &source) {
+        if (source.isEmpty()) stop(tr("The video, subtitle file or model changed. Try again."));
+        else publish(source);
+    });
+}
+
+void LocalTranslation::publish(const QString &source) {
     QFile output(job->stage->filePath("result.json"));
     if (!output.open(QFile::ReadOnly) || output.size() > 10000000) { stop(helperError("decode")); return; }
     const auto reply = output.readAll();
@@ -240,7 +248,7 @@ void LocalTranslation::finish() {
     if (bytes.isEmpty() || bytes.size() > 5000000) { stop(tr("The translated subtitles are invalid. Try again.")); return; }
     GeneratedSubtitle result;
     result.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    result.source = GeneratedSubtitle::fingerprint(media, {});
+    result.source = source;
     result.translatedFrom = job->from;
     result.language = job->to;
     result.warning = process->events.warning;
@@ -250,11 +258,17 @@ void LocalTranslation::finish() {
         file.write(bytes) != bytes.size() || !file.flush()) { stop(helperError("write")); return; }
     file.close();
     result.path = result.cache = QFileInfo(file.fileName()).canonicalFilePath();
-    if (!attach(result, job->select)) { stop(tr("Couldn’t load the translated subtitles. Try again.")); return; }
     file.setAutoRemove(false);
-    last = std::move(result);
-    stop();
-    emit translated();
+    attach(result, job->select, asking.expect([this, result](bool attached) {
+        if (!attached) {
+            QFile::remove(result.cache);
+            stop(tr("Couldn’t load the translated subtitles. Try again."));
+            return;
+        }
+        last = result;
+        stop();
+        emit translated();
+    }));
 }
 
 void LocalTranslation::saveBeside() {
@@ -262,20 +276,18 @@ void LocalTranslation::saveBeside() {
 }
 
 void LocalTranslation::saveTo(const QUrl &folder) {
-    if (busy() || last.path.isEmpty() || saved() || folder.isEmpty()) return;
-    const auto bytes = last.read(last.cache);
-    if (!last.current(media) || bytes.isEmpty()) {
-        failure = tr("The video or translation changed. Translate the track again.");
-    } else {
-        auto copy = last;
-        copy.path = folder.isLocalFile() ? last.writeCopy(folder.toLocalFile(), media, bytes) : QString();
-        if (copy.path.isEmpty()) failure = tr("Couldn’t save a copy. Choose a writable folder and retry.");
-        else if (!copy.current(media) || !attach(copy, false))
-            failure = tr("The copy was saved. The cached translation is still available in Player.");
-        else {
-            last = std::move(copy);
-            failure.clear();
-        }
-    }
-    emit changed();
+    if (busy() || asking.waiting() || last.path.isEmpty() || saved() || folder.isEmpty()) return;
+    asking.ask([track = last, media = media, folder = folder.toLocalFile()] { return track.copyTo(folder, media); },
+               [this](const std::optional<GeneratedSubtitle> &copy) {
+        if (!copy) failure = tr("The video or translation changed. Translate the track again.");
+        else if (copy->path.isEmpty()) failure = tr("Couldn’t save a copy. Choose a writable folder and retry.");
+        else return attach(*copy, false, asking.expect([this, copy](bool attached) {
+            if (attached) {
+                last = *copy;
+                failure.clear();
+            } else failure = tr("The copy was saved. The cached translation is still available in Player.");
+            emit changed();
+        }));
+        emit changed();
+    });
 }

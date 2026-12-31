@@ -1,4 +1,5 @@
 #pragma once
+#include "DriveQuestion.h"
 #include "MediaProcess.h"
 #include "PlaybackStore.h"
 #include "LanguageDetector.h"
@@ -17,7 +18,7 @@ class LocalTranslation final : public QObject {
     Q_PROPERTY(bool saved READ saved NOTIFY changed)
     Q_PROPERTY(bool resultSelected READ resultSelected NOTIFY changed)
 public:
-    using Attach = std::function<bool(const GeneratedSubtitle &, bool)>;
+    using Attach = GeneratedSubtitle::Attach;
     // The language detector, or nothing while it isn't downloaded.
     using Detector = std::function<const LanguageDetector *()>;
     LocalTranslation(TranscriptionModels &models, const PlaybackRecord &record, Attach attach,
@@ -68,10 +69,13 @@ private:
     std::unique_ptr<Job> job;
     MediaProcess *extractor = nullptr;
     WhisperProcess *process = nullptr;
+    // About the video and the subtitle file, and about loading or copying what was made for them.
+    DriveQuestion asking;
     void stop(const QString &reason = {});
     void prepare();
     void translate(const QByteArray &source);
     // Sets the language of the text. False if there's nothing to translate, or no telling.
     bool identify();
     void finish();
+    void publish(const QString &source);
 };

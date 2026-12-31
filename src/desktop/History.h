@@ -8,6 +8,8 @@
 #include <QTimer>
 #include <QObject>
 #include <QVariant>
+#include "DriveQuestion.h"
+#include "PlaybackStore.h"
 #include "Volumes.h"
 #include <atomic>
 #include <functional>
@@ -72,9 +74,10 @@ public:
     Q_INVOKABLE void undoRemoval();
     Q_INVOKABLE void clear();
     Q_INVOKABLE void clearType(bool audio);
-    Q_INVOKABLE bool reveal(const QString &folder) const;
-    // May return true before the file manager answers. revealFailed() follows if nothing opened.
-    Q_INVOKABLE bool revealFile(const QString &path);
+    // revealFailed() follows if nothing opened.
+    Q_INVOKABLE void reveal(const QString &folder) { reveal(folder, [this] { emit revealFailed(); }); }
+    void reveal(const QString &folder, const std::function<void()> &failed);
+    Q_INVOKABLE void revealFile(const QString &path);
     Q_INVOKABLE bool matches(const QString &text, const QString &query) const;
     Q_INVOKABLE QVariantMap progress(double position, double duration) const;
     // Asks for the folder's new location and reattaches its History there.
@@ -87,8 +90,8 @@ public:
     }
     // While History is on screen, notice drives being plugged in or unplugged.
     Q_INVOKABLE void setWatching(bool enabled);
-    // Points History at a moved folder that holds at least one of its files.
-    bool relocate(const QString &from, const QString &to);
+    // Points History at a moved folder if that holds at least one of its files, and tells whether it does.
+    void relocate(const QString &from, const QString &to, const std::function<void(bool)> &done);
     // Tests replace the mounted volumes. An empty source restores the system's.
     void setVolumes(std::function<QList<Volume>()> source = {});
 signals:
@@ -101,7 +104,10 @@ private:
     void persist();
     void removeMatching(const QString &name, const std::function<bool(const QVariantMap &)> &matches);
     void forgetRemoval();
+    void move(const QString &from, const QString &to, const QVariantMap &volume, const QHash<QString, PlaybackRecord> &records);
     void scan(const QString &folder);
+    // Lets the cards hear of a folder that has been read.
+    void announce(const QString &folder);
     void watchMounts();
     void pollMounts();
     QString missing() const;
@@ -131,6 +137,8 @@ private:
     // The drives, and which file is back.
     struct Poll { QString mounts, returned; };
     QFutureWatcher<Poll> *mountPoll = nullptr;
+    DriveQuestion revealing;
+    DriveQuestions relocating;
     QString followed, returned;
     int quietPolls = 0;
     bool watching = false;

@@ -367,8 +367,11 @@ void OnlineSubtitles::attach(const Ready &ready, const QString &notice) {
     case Ready::NotBeside: fail(tr("Couldn’t save beside the media file. Turn that option off and try again to use Player’s own copy.")); return;
     case Ready::Missing: case Ready::Loaded: break;
     }
-    if (!player.loaded || !player.addSubtitles(ready.path)) { fail(tr("Player couldn’t load these subtitles.")); return; }
-    finish({});
-    emit player.indicatorRequested("cc", notice, -1);
-    emit attached();
+    player.addSubtitles(ready.path, [this, notice, id = generation](bool added) {
+        if (id != generation) return;
+        if (!added) { fail(tr("Player couldn’t load these subtitles.")); return; }
+        finish({});
+        emit player.indicatorRequested("cc", notice, -1);
+        emit attached();
+    });
 }

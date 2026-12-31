@@ -49,8 +49,8 @@ public:
     static bool settled(const SubtitleCreation &creation, const Choice &choice);
     // Sets the job up for the video it shows.
     static Plan plan(SubtitleCreation &creation, const LocalTranscription &transcription, const Choice &choice);
-    // Saves a result with its video.
-    using Keep = std::function<bool(const QString &video, const GeneratedSubtitle &)>;
+    // Saves a result with its video. Saved is the record of the video, for one that isn't open.
+    using Keep = std::function<bool(const QString &video, const GeneratedSubtitle &, const PlaybackRecord &saved)>;
     // The free bytes in a folder, or -1.
     using Space = std::function<qint64(const QString &folder)>;
     struct Setup {
@@ -78,7 +78,7 @@ public:
     // Puts a copy of the new subtitles next to each video.
     Q_INVOKABLE void saveBeside();
     // Saves a result with a video that isn't open.
-    static bool store(const QString &video, const GeneratedSubtitle &track);
+    static bool store(const QString &video, const GeneratedSubtitle &track, const PlaybackRecord &saved);
 
     const QList<Item> &items() const { return videos; }
     QVariantList rows() const;
@@ -122,6 +122,9 @@ private:
     QVariantMap lacking;
     VideoTracks tracks;
     MediaProcess *probe = nullptr;
+    // About the current video, and the copies to save beside each.
+    DriveQuestion asking;
+    DriveQuestions copying;
     qsizetype current = -1;
     // The current video's job has started, and has reported a result.
     bool running = false, made = false;
@@ -134,7 +137,7 @@ private:
     qsizetype find(const QString &video) const;
     int count(State state) const;
     void update();
-    bool attach(const GeneratedSubtitle &track);
+    void attach(const GeneratedSubtitle &track, const GeneratedSubtitle::Attached &done);
     void show();
     void next();
     void begin(const VideoTracks &found);

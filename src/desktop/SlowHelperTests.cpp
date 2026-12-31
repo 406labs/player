@@ -66,7 +66,7 @@ int run(const QString &folder, const QString &quit) {
 
     PlaybackRecord record;
     int made = 0;
-    const auto attach = [&](const GeneratedSubtitle &, bool) { ++made; return true; };
+    const auto attach = [&](const GeneratedSubtitle &, bool, const auto &done) { ++made; done(true); };
     LocalTranscription transcription(speech, record, attach, helper, folder + "/transcriptions");
     LocalTranslation translation(translators, record, attach, helper, folder + "/translations");
     const QVariantMap sound{{"trackId", 1}, {"stream", 1}, {"selected", true}};

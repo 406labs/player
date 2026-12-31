@@ -105,6 +105,8 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     if (qEnvironmentVariableIsSet("PLAYER_TEST_WHISPER") || qEnvironmentVariable("PLAYER_QT_TRANSCRIPTION_TEST") == "fixture")
         return simulateHelper();
+    // Answers come at once here. DriveChecks.inc has the late ones.
+    DriveQuestion::patience = 10000;
     using namespace TranscriptionLanguage;
     CHECK(tag("jpn") == "ja" && tag("en-US") == "en" && tag("chi") == "zh" && tag("spa") == "es");
     CHECK(tag("und").isEmpty() && tag("en/ja").isEmpty());
@@ -155,10 +157,10 @@ int main(int argc, char **argv) {
     CHECK(models.resolve("base").path == weights);
     PlaybackRecord record;
     bool selected = false;
-    auto attach = [&](const GeneratedSubtitle &result, bool select) {
+    auto attach = [&](const GeneratedSubtitle &result, bool select, const auto &done) {
         record.rememberGenerated(result);
         selected = select;
-        return true;
+        done(true);
     };
     LocalTranscription task(models, record, attach, helper, dir.filePath("cache"));
     jobs << &task;

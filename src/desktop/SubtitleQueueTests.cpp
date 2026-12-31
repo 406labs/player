@@ -15,6 +15,8 @@ using State = SubtitleQueue::State;
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     if (qEnvironmentVariableIsSet("PLAYER_TEST_CREATE")) return simulate();
+    // Answers come at once here. DriveChecks.inc has the late ones.
+    DriveQuestion::patience = 10000;
     QTemporaryDir dir;
     CHECK(dir.isValid() && useTemporaryFolder(dir.filePath("temp")) && QDir(dir.path()).mkdir("Tides"));
     QSettings::setDefaultFormat(QSettings::IniFormat);
@@ -109,12 +111,9 @@ int main(int argc, char **argv) {
     qint64 space = -1;
     QStringList kept;
     SubtitleQueue::Setup setup;
-    setup.keep = [&](const QString &video, const GeneratedSubtitle &track) {
+    setup.keep = [&](const QString &video, const GeneratedSubtitle &track, const PlaybackRecord &saved) {
         kept << QFileInfo(video).completeBaseName() + " " + track.title();
-        const PlaybackStore store;
-        auto record = store.load(video);
-        record.rememberGenerated(track);
-        return store.save(video, record);
+        return SubtitleQueue::store(video, track, saved);
     };
     setup.space = [&](const QString &) { return space; };
     setup.whisper = setup.translator = helper;
@@ -125,7 +124,7 @@ int main(int argc, char **argv) {
     // The open video, which has jobs of its own.
     PlaybackRecord record;
     QStringList opened;
-    const auto attach = [&](const GeneratedSubtitle &track, bool) { opened << track.title(); return true; };
+    const auto attach = [&](const GeneratedSubtitle &track, bool, const auto &done) { opened << track.title(); done(true); };
     LocalTranscription transcription(speech, record, attach, helper, dir.filePath("open"));
     LocalTranslation translation(translators, record, attach, helper, dir.filePath("open"));
     SubtitleCreation creation(transcription, translation, speech, translators, [] { return 1LL << 40; }, &turn);
@@ -451,9 +450,26 @@ int main(int argc, char **argv) {
         CHECK(!batch.available() && !batch.reading() && !batch.count());
     }
 
+    // A video that was played after its record was loaded keeps its place when new subtitles are saved with it.
+    {
+        CHECK(forget(japanese));
+        const PlaybackStore store;
+        const auto loaded = store.load(japanese);
+        auto played = loaded;
+        played.updateProgress(1.5, 10);
+        GeneratedSubtitle track;
+        track.id = "anew";
+        track.source = "video";
+        track.language = "es";
+        track.path = track.cache = dir.filePath("anew.srt");
+        track.sha = QByteArray(32, 'x');
+        CHECK(store.save(japanese, played) && SubtitleQueue::store(japanese, track, loaded));
+        CHECK(store.load(japanese).resumePosition() == 1.5 && store.load(japanese).generatedSubtitles().contains("anew"));
+    }
+
     // Results that can't be saved with their video aren't reported as ready.
     CHECK(forget(japanese));
-    SubtitleQueue refusing(speech, translators, turn, {[](const QString &, const GeneratedSubtitle &) { return false; }, {}, helper, helper,
+    SubtitleQueue refusing(speech, translators, turn, {[](const auto &...) { return false; }, {}, helper, helper,
         dir.filePath("transcriptions"), dir.filePath("translations")});
     refusing.add({japanese}, choice);
     CHECK(until([&] { return !refusing.active(); }) && refusing.items().first().state == State::Failed && saved(japanese).isEmpty());

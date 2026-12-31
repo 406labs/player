@@ -12,13 +12,8 @@ ClipRun::ClipRun(Done done) : done(std::move(done)) {
 
 ClipRun::~ClipRun() { MediaExtraction::stop(process, std::move(folder)); }
 
-QString ClipRun::start(const ClipFormat &format, const QString &directory) {
-    folder = std::make_unique<JobFolder>(QDir(directory).filePath(".player-clip-XXXXXX"));
-    if (!folder->isValid()) {
-        const auto error = tr("Could not create a folder for this clip. %1").arg(folder->errorString());
-        folder.reset();
-        return error;
-    }
+void ClipRun::start(const ClipFormat &format, ClipFolder where) {
+    folder = std::move(where);
     clip = format;
     clip.lead = 0;
     clip.steadyQuality = false;
@@ -26,7 +21,6 @@ QString ClipRun::start(const ClipFormat &format, const QString &directory) {
     phase = CheckEncoder;
     checkLimit.start();
     run(ClipFormat::encoderCheck());
-    return {};
 }
 
 void ClipRun::run(const QStringList &arguments) {

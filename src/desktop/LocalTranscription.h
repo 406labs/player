@@ -1,4 +1,5 @@
 #pragma once
+#include "DriveQuestion.h"
 #include "MediaProcess.h"
 #include "TranscriptionModels.h"
 #include "PlaybackStore.h"
@@ -20,7 +21,7 @@ class LocalTranscription final : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(double progress READ progress NOTIFY changed)
 public:
-    using Attach = std::function<bool(const GeneratedSubtitle &, bool select)>;
+    using Attach = GeneratedSubtitle::Attach;
     LocalTranscription(TranscriptionModels &models, const PlaybackRecord &record, Attach attach,
                        QString helper = {}, QString cache = {});
     ~LocalTranscription() override;
@@ -70,13 +71,16 @@ private:
     bool undecided = false;
     std::unique_ptr<Job> job;
     MediaProcess *child = nullptr;
-    bool current() const;
+    // About the video, and about loading or copying what was made for it.
+    DriveQuestion asking;
+    // Goes on if the video, the audio and the model are still the same.
+    void check(const std::function<void()> &next);
     void stop(const QString &reason = {});
     void prepare();
     // Mono, or only what mono leaves out.
     void extract(bool difference = false);
     void decode();
     void finish(const QString &language);
-    bool reuse();
-    void publish(GeneratedSubtitle result);
+    void reuse();
+    void publish(const GeneratedSubtitle &result);
 };

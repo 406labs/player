@@ -14,8 +14,8 @@ QString baseName(const QString &file) { return QFileInfo(file).completeBaseName(
 SubtitleBatch::SubtitleBatch(SubtitleQueue &queue, TranscriptionModels &speech, TranscriptionModels &translators,
                              LocalTranslation::Detector detector, Show show, SubtitleCreation::Memory memory)
     : queue(queue), speech(speech), translators(translators), show(std::move(show)),
-      transcription(speech, record, [](const GeneratedSubtitle &, bool) { return false; }),
-      translation(translators, record, [](const GeneratedSubtitle &, bool) { return false; }, {}, {}, std::move(detector)),
+      transcription(speech, record, [](const GeneratedSubtitle &, bool, const auto &done) { done(false); }),
+      translation(translators, record, [](const GeneratedSubtitle &, bool, const auto &done) { done(false); }, {}, {}, std::move(detector)),
       creation(transcription, translation, speech, translators, std::move(memory)), to(creation.target()) {
     for (auto *models : {&speech, &translators}) connect(models, &TranscriptionModels::changed, this, &SubtitleBatch::later);
 }
@@ -40,6 +40,7 @@ void SubtitleBatch::open(const QStringList &files) {
 
 void SubtitleBatch::clear() {
     MediaExtraction::stop(probe);
+    asking.drop();
     next = -1;
     videos.clear();
     from.clear();
@@ -54,15 +55,17 @@ void SubtitleBatch::read() {
     emit changed();
     if (next < 0) return;
     const auto file = videos[next].file;
-    videos[next].record = PlaybackStore().load(file);
-    VideoTracks::read(this, probe, file, videos[next].record, [this](const VideoTracks &found) {
-        auto &video = videos[next];
-        video.tracks = found;
-        video.read = true;
-        weigh(video);
-        rest();
-        if (++next == videos.size()) next = -1;
-        read();
+    asking.ask([file] { return PlaybackStore().load(file); }, [this, file](const PlaybackRecord &record) {
+        videos[next].record = record;
+        VideoTracks::read(this, probe, asking, file, record, [this](const VideoTracks &found) {
+            auto &video = videos[next];
+            video.tracks = found;
+            video.read = true;
+            weigh(video);
+            rest();
+            if (++next == videos.size()) next = -1;
+            read();
+        });
     });
 }
 

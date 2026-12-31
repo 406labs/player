@@ -33,6 +33,7 @@
 #include <QCryptographicHash>
 #include <QProcess>
 #include <QDeadlineTimer>
+#include <QDesktopServices>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QElapsedTimer>
@@ -190,6 +191,13 @@ int runPresentationSmoke(QQuickWindow &window, QQuickItem &root, Playback &playe
     return 2;
 }
 #endif
+
+// Adds a subtitle file, and says whether that worked.
+static bool addsSubtitles(Playback &player, const QString &path) {
+    bool added = false;
+    player.addSubtitles(path, [&added](bool done) { added = done; });
+    return added;
+}
 
 // Stand in for an online check while headless runs keep the real updater offline.
 struct SmokeUpdater final : QQmlPropertyMap {
@@ -448,6 +456,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         }
         if (qEnvironmentVariableIsSet("PLAYER_QT_DRIVE_TEST")) {
 #include "DriveChecks.inc"
+            return true;
+        }
+        if (qEnvironmentVariableIsSet("PLAYER_QT_DRIVE_WORK_TEST")) {
+#include "DriveWorkChecks.inc"
             return true;
         }
         if (qEnvironmentVariableIsSet("PLAYER_QT_TRANSLATION_TEST")) {
@@ -1022,7 +1034,9 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             player.setSpeed(1);
             QTemporaryDir exports;
             QFile captions(exports.filePath("corrected.srt"));
-            if (!exports.isValid() || !sync->exportTo(captions.fileName(), false) || !captions.open(QIODevice::ReadOnly)) return false;
+            bool saved = false;
+            sync->exportTo(captions.fileName(), false, [&saved](bool done) { saved = done; });
+            if (!exports.isValid() || !saved || !captions.open(QIODevice::ReadOnly)) return false;
             const auto exported = SubtitleTiming::parseSrt(captions.readAll());
             if (!until("standalone SRT preserves both matches and text", [&] {
                 return exported.size() == 3 && std::abs(exported[1].start - firstPoint) < .001
@@ -2709,7 +2723,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
                      "Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\\move(5,6,7,8,20,40)}Literal \\k10\n");
         styled.close();
         auto *sync = qobject_cast<SubtitleSync *>(qmlContext(&root)->contextProperty("subtitleSync").value<QObject *>());
-        if (!sync || !player.addSubtitles(styled.fileName())) return false;
+        if (!sync || !addsSubtitles(player, styled.fileName())) return false;
         sync->setActive(true);
         player.togglePause();
         player.seek(1.5);
@@ -2734,8 +2748,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         sync->select(1);
         sync->match(true);
         QFile adjusted(directory.filePath("synced.ass"));
-        if (sync->exportTo(styled.fileName(), true) || !sync->exportTo(adjusted.fileName(), true)
-            || !adjusted.open(QIODevice::ReadOnly)) return false;
+        bool replaced = true, saved = false;
+        sync->exportTo(styled.fileName(), true, [&replaced](bool done) { replaced = done; });
+        sync->exportTo(adjusted.fileName(), true, [&saved](bool done) { saved = done; });
+        if (replaced || !saved || !adjusted.open(QIODevice::ReadOnly)) return false;
         const auto data = adjusted.readAll();
         if (!until("standalone ASS scales effect times and preserves coordinates, tags and plain dialogue", [&] {
             return data.contains("0:00:02.00,0:00:03.50") && data.contains("{\\i1\\k15\\fad(150,300)}Styled, text{\\i0}")
@@ -2797,7 +2813,7 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
             };
             if (!differentGlyphs("embedded Chinese glyphs with default font")) return false;
             qualityPrefs->setProperty("subtitleFont", "Courier New");
-            if (!player.addSubtitles(cjk.filePath("Chinese.srt")) ||
+            if (!addsSubtitles(player, cjk.filePath("Chinese.srt")) ||
                 !differentGlyphs("external Chinese SRT with a Latin font")) return false;
             qualityPrefs->resetSubtitleAppearance();
         }

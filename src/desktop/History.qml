@@ -55,9 +55,6 @@ Rectangle {
     // The last video, or empty when its card can't continue. It stays while its folder is read, which
     // also happens whenever a video closes. Player would lose its place as the app that played last.
     readonly property string lastVideo: lastGroup && (lastGroup.loading || lastGroup.available && !lastGroup.place) ? continuation(lastGroup) : ""
-    function reveal(folder) {
-        if (!historyModel.reveal(folder)) unavailable.open()
-    }
     onVisibleChanged: {
         historyModel.setWatching(visible)
         if (visible) {
@@ -749,12 +746,12 @@ Rectangle {
                         text: card.group.displayFolder; textFormat: Text.PlainText
                         font.pixelSize: 11; font.underline: !parent.away; color: ui.muted; elide: Text.ElideMiddle
                         Accessible.role: parent.away ? Accessible.StaticText : Accessible.Link
-                        Accessible.onPressAction: if (!parent.away) home.reveal(card.group.folder)
+                        Accessible.onPressAction: if (!parent.away) historyModel.reveal(card.group.folder)
                     }
                     HistoryGlyph { visible: !parent.away; implicitWidth: 12; implicitHeight: 12; symbol: "external" }
                     Item { Layout.fillWidth: true; Layout.preferredWidth: 0 }
                     HoverHandler { enabled: !parent.away; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { enabled: !parent.away; onTapped: home.reveal(card.group.folder) }
+                    TapHandler { enabled: !parent.away; onTapped: historyModel.reveal(card.group.folder) }
                 }
                 Rectangle {
                     visible: card.group.duration > 0
@@ -944,7 +941,7 @@ Rectangle {
                     glyph: "external"; Layout.fillWidth: actions.stacked
                     text: Qt.platform.os === "osx" ? qsTr("Show in Finder") : qsTr("Show in folder")
                     enabled: !!options.entry.available
-                    onClicked: { options.close(); if (!historyModel.revealFile(options.entry.path)) unavailable.open() }
+                    onClicked: { options.close(); historyModel.revealFile(options.entry.path) }
                 }
             }
         }

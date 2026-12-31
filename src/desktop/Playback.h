@@ -170,12 +170,14 @@ public:
     Q_INVOKABLE void adjustSpeed(int steps, bool fine) { setSpeed(speed() + steps * (fine ? .1 : 1.)); }
     Q_INVOKABLE void toggleMute() { setVolume(level ? 0 : unmuted); }
     Q_INVOKABLE void chooseSubtitles();
-    Q_INVOKABLE bool addSubtitles(const QString &path);
+    Q_INVOKABLE void addSubtitles(const QString &path) { addSubtitles(path, {}); }
+    // Then says whether that worked. Nothing is said once another file opens.
+    void addSubtitles(const QString &path, const std::function<void(bool)> &added);
     const PlaybackRecord &playbackRecord() const { return record; }
-    bool attachGenerated(const GeneratedSubtitle &track, bool select);
+    void attachGenerated(const GeneratedSubtitle &track, bool select, const GeneratedSubtitle::Attached &done);
     // Whether this video is open, or opening.
-    bool isOpen(const QString &video) const { return !file.isEmpty() && QFileInfo(file) == QFileInfo(video); }
-    // Adds new subtitles to the open video without switching to them.
+    bool isOpen(const QString &video) const;
+    // Adds new subtitles that are usable to the open video, without switching to them.
     bool keepGenerated(const GeneratedSubtitle &track);
     Q_INVOKABLE void toggleSubtitles();
     Q_INVOKABLE void togglePause();
@@ -458,6 +460,11 @@ private:
     void removeSleepFade();
     void openAdjacent(int direction);
     void openEpisode(int index, const std::function<void()> &opened);
+    // For a worker that asks mpv.
+    std::shared_ptr<mpv_handle> newClient() const;
+    // Old is what the record had for it before.
+    void attachGenerated(const GeneratedSubtitle &track, const GeneratedSubtitle &old, bool select, const GeneratedSubtitle::Attached &done);
+    bool showGenerated(const GeneratedSubtitle &track, const GeneratedSubtitle &old, bool select);
     Tracks listTracks(const mpv_node &tracks) const;
     void readTracks(const mpv_node &tracks);
     int level = 80, unmuted = 80;
@@ -503,6 +510,10 @@ private:
     MediaFile media;
     // The file to open, the one to blend into, this file's tracks, and its folder.
     DriveQuestion choosing, dragging, following, restoring, scanning;
+    // Subtitles to load, and screenshots.
+    DriveQuestions adding, capturing;
+    // How often the viewer has chosen subtitles.
+    int subtitleChoices = 0;
     bool ready = false;
     QCache<qint64, QImage> thumbnails{48};
     QTimer refine;

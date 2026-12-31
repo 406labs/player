@@ -342,7 +342,7 @@ int main(int argc, char **argv) {
     clip.name = "Clip";
     clip.videoStream = 4;
     clip.audioStream = 2;
-    check(touch(clip.source) && clip.validate().isEmpty(), "local source");
+    check(clip.validate().isEmpty() && !clip.missing().isEmpty() && touch(clip.source) && clip.missing().isEmpty(), "local source");
     for (const auto &bad : {"../unsafe", "x:y", ".skip", "NUL", "bad\\file", "end."}) {
         clip.name = bad;
         check(!clip.validate().isEmpty(), "unsafe output name rejected");
@@ -353,7 +353,7 @@ int main(int argc, char **argv) {
     clip.subtitle = clip.source;
     clip.subtitleStream = 5;
     clip.scanEnd = 6;
-    check(touch(clip.externalAudio) && clip.validate().isEmpty(), "separate audio");
+    check(!clip.missing().isEmpty() && touch(clip.externalAudio) && clip.validate().isEmpty() && clip.missing().isEmpty(), "separate audio");
     QTemporaryDir staging(dir.filePath(".stage-XXXXXX"));
     const auto runs = clip.exports(QDir(staging.path()));
     check(runs.size() == 2 && runs[0].contains(clip.externalAudio) && runs[0].contains("0:2") && runs[0].count("-ss") == 1 &&

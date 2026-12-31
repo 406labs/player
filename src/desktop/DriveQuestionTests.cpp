@@ -1,6 +1,7 @@
 // Questions to a drive that answers, and to one that doesn't.
 #include "DriveQuestion.h"
 #include "TestWait.h"
+#include <QTemporaryDir>
 #include <QThread>
 #include <atomic>
 
@@ -99,6 +100,56 @@ int main(int argc, char **argv) {
         stuck.clear();
         silent = false;
         CHECK(waitUntil([&] { return bool(left); }, {}));
+    }
+    {
+        // Several things to find out for one owner don't take each other's place, and go together.
+        silent = true;
+        QList<int> answers;
+        DriveQuestions questions, dropped;
+        for (int i = 1; i <= 3; ++i) questions.ask([i] { waitForDrive(); return i; }, [&](int answer) { answers << answer; });
+        dropped.ask([] { waitForDrive(); return 0; }, [](int) { qFatal("It was dropped"); });
+        CHECK(questions.waiting() && dropped.waiting() && answers.isEmpty());
+        dropped.drop();
+        // Someone else can bring an answer. It only counts while its owner still waits for that one.
+        DriveQuestion question;
+        int brought = 0;
+        const auto old = question.expect([&](int answer) { brought = answer; });
+        const auto last = question.expect([&](int answer) { brought = answer; });
+        CHECK(question.waiting());
+        old(1);
+        CHECK(!brought && question.waiting());
+        last(2);
+        CHECK(brought == 2 && !question.waiting());
+        last(3);
+        CHECK(brought == 2);
+        silent = false;
+        CHECK(waitUntil([&] { return !questions.waiting(); }, {}));
+        std::sort(answers.begin(), answers.end());
+        CHECK((answers == QList<int>{1, 2, 3}) && !dropped.waiting());
+    }
+    {
+        // A file dialog starts in the folder, or the nearest one that exists. On a silent drive it starts at home.
+        DriveQuestion::patience = 1000;
+        // Nobody waits while the drive still owes the dropped answer.
+        CHECK(waitUntil([&] {
+            bool answered = false;
+            DriveQuestion question;
+            question.ask([] { return true; }, [&](bool) { answered = true; });
+            return answered;
+        }, {}));
+        QTemporaryDir directory;
+        CHECK(directory.isValid() && DriveQuestion::startFolder(directory.path()) == directory.path());
+        CHECK(DriveQuestion::startFolder(directory.filePath("Gone/Too")) == directory.path());
+        DriveQuestion::asking = waitForDrive;
+        silent = true;
+        QCoreApplication::processEvents();
+        CHECK(DriveQuestion::startFolder(directory.path()) == QDir::homePath());
+        // Work that nobody waits for doesn't hold up the window.
+        std::atomic_bool done = false;
+        CHECK(taken([&] { DriveQuestion::hand([&] { done = true; }); }) < quick() && !done);
+        silent = false;
+        CHECK(waitUntil([&] { return bool(done); }, {}));
+        DriveQuestion::asking = {};
     }
     {
         // The same file, written differently.

@@ -384,35 +384,43 @@ void History::clear() {
     persist();
 }
 
-bool History::reveal(const QString &folder) const {
-    return QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+void History::reveal(const QString &folder, const std::function<void()> &failed) {
+    // The file manager would keep Player waiting for a drive that doesn't answer.
+    revealing.ask([folder] { return QFileInfo::exists(folder); }, [folder, failed](bool there) {
+        if (!there || !QDesktopServices::openUrl(QUrl::fromLocalFile(folder))) failed();
+    });
 }
 
-bool History::revealFile(const QString &path) {
-    const QFileInfo file(path);
-    if (!file.isAbsolute() || !file.isFile()) return false;
+void History::revealFile(const QString &path) {
+    revealing.ask([path] { return QFileInfo(path).isAbsolute() && QFileInfo(path).isFile(); }, [this, path](bool there) {
+        if (!there) {
+            emit revealFailed();
+            return;
+        }
 #ifdef Q_OS_MACOS
-    return QProcess::startDetached("/usr/bin/open", {"-R", path});
+        if (!QProcess::startDetached("/usr/bin/open", {"-R", path})) emit revealFailed();
 #elif defined(Q_OS_WIN)
-    return QProcess::startDetached("explorer.exe", {"/select,", QDir::toNativeSeparators(path)});
-#elif defined(Q_OS_LINUX)
-    // Ask the file manager to select the file. Without a FileManager1 service,
-    // open its folder as before.
-    const auto folder = file.absolutePath();
-    auto bus = QDBusConnection::sessionBus();
-    if (!bus.isConnected()) return reveal(folder);
-    auto call = QDBusMessage::createMethodCall("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
-                                               "org.freedesktop.FileManager1", "ShowItems");
-    call << QStringList{QUrl::fromLocalFile(file.absoluteFilePath()).toString(QUrl::FullyEncoded)} << QString();
-    auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(call, 3000), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, folder](QDBusPendingCallWatcher *done) {
-        if (done->isError() && !reveal(folder)) emit revealFailed();
-        done->deleteLater();
-    });
-    return true;
+        if (!QProcess::startDetached("explorer.exe", {"/select,", QDir::toNativeSeparators(path)})) emit revealFailed();
 #else
-    return reveal(file.absolutePath());
+        const auto folder = QFileInfo(path).absolutePath();
+#ifdef Q_OS_LINUX
+        // Ask the file manager to select the file. Without a FileManager1 service,
+        // open its folder as before.
+        if (auto bus = QDBusConnection::sessionBus(); bus.isConnected()) {
+            auto call = QDBusMessage::createMethodCall("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
+                                                       "org.freedesktop.FileManager1", "ShowItems");
+            call << QStringList{QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded)} << QString();
+            auto *watcher = new QDBusPendingCallWatcher(bus.asyncCall(call, 3000), this);
+            connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, folder](QDBusPendingCallWatcher *done) {
+                if (done->isError()) reveal(folder);
+                done->deleteLater();
+            });
+            return;
+        }
 #endif
+        reveal(folder);
+#endif
+    });
 }
 
 QVariantMap History::lastVideo() const {
@@ -524,19 +532,17 @@ void History::scan(const QString &folder) {
         auto result = job->result();
         result.video.expanded = it->video.expanded;
         result.audio.expanded = it->audio.expanded;
+        const auto moved = result.movedTo;
+        // Its drive came back at another mount point or drive letter, so its files are about to follow.
+        if (!moved.isEmpty()) result.loading = true;
         it.value() = std::move(result);
-        // Its drive came back at another mount point or drive letter.
-        if (!it->movedTo.isEmpty() && relocate(folder, it->movedTo)) return;
-        watchMounts();
-        // Each notification rebuilds every History card. Publish scans that
-        // finish together in one update without waiting for slower folders.
-        const bool pending = !unannounced.isEmpty();
-        unannounced.insert(folder);
-        if (pending) return;
-        QMetaObject::invokeMethod(this, [this] {
-            unannounced.clear();
-            emit changed();
-        }, Qt::QueuedConnection);
+        if (moved.isEmpty()) return announce(folder);
+        relocate(folder, moved, [this, folder, revision = it->revision](bool found) {
+            const auto it = folders.find(folder);
+            if (found || it == folders.end() || it->revision != revision) return;
+            it->loading = false;
+            announce(folder);
+        });
     });
     QStringList bookmarked;
     const auto knownAudio = folderTypes(folder, &bookmarked);
@@ -580,6 +586,19 @@ void History::scan(const QString &folder) {
         result.loading = false;
         return result;
     }));
+}
+
+void History::announce(const QString &folder) {
+    watchMounts();
+    // Each notification rebuilds every History card. Publish scans that
+    // finish together in one update without waiting for slower folders.
+    const bool pending = !unannounced.isEmpty();
+    unannounced.insert(folder);
+    if (pending) return;
+    QMetaObject::invokeMethod(this, [this] {
+        unannounced.clear();
+        emit changed();
+    }, Qt::QueuedConnection);
 }
 
 // The followed video, if its folder is connected but didn't hold it when it was last read.
@@ -667,60 +686,70 @@ void History::setVolumes(std::function<QList<Volume>()> source) {
 }
 
 void History::locate(const QString &folder) {
-    // Start from the nearest folder that still exists on a mounted drive. Probing the
-    // path of an unplugged drive or offline share could stall, so start at home.
-    QString start = folders.value(folder).place == Whereabouts::Disconnected ? QDir::homePath() : folder;
-    while (!QFileInfo(start).isDir()) {
-        const auto parent = QFileInfo(start).path();
-        if (parent == start) {
-            start.clear();
-            break;
-        }
-        start = parent;
-    }
+    // The place of an unplugged drive tells nothing, so start at home.
+    const auto start = folders.value(folder).place == Whereabouts::Disconnected ? QDir::homePath() : DriveQuestion::startFolder(folder);
     const auto name = QDir(folder).dirName();
     const auto chosen = QFileDialog::getExistingDirectory(nullptr, tr("Locate “%1”").arg(name.isEmpty() ? folder : name), start);
-    if (chosen.isEmpty() || relocate(folder, chosen)) return;
-    for (const auto &entry : std::as_const(entries)) {
-        const QFileInfo file(entry.toMap()["path"].toString());
-        if (file.absolutePath() == folder) {
-            emit relocateFailed(QDir(chosen).dirName(), file.fileName());
-            return;
+    if (chosen.isEmpty()) return;
+    relocate(folder, chosen, [this, folder, chosen](bool found) {
+        if (found) return;
+        for (const auto &entry : std::as_const(entries)) {
+            const QFileInfo file(entry.toMap()["path"].toString());
+            if (file.absolutePath() == folder) {
+                emit relocateFailed(QDir(chosen).dirName(), file.fileName());
+                return;
+            }
         }
-    }
+    });
 }
 
-bool History::relocate(const QString &from, const QString &to) {
-    const QDir target(QFileInfo(to).absoluteFilePath());
-    const auto destination = target.absolutePath();
-    if (destination == from) return QFileInfo(from).isDir();
-    // Move only the files the folder holds. Any others keep their place and their card.
-    QSet<QString> moved;
+void History::relocate(const QString &from, const QString &to, const std::function<void(bool)> &done) {
+    const auto destination = QDir(QFileInfo(to).absoluteFilePath()).absolutePath();
+    QStringList names;
     for (const auto &entry : std::as_const(entries)) {
         const QFileInfo file(entry.toMap()["path"].toString());
-        if (file.absolutePath() == from && QFileInfo(target.filePath(file.fileName())).isFile()) moved.insert(file.fileName());
+        if (file.absolutePath() == from) names << file.fileName();
     }
-    if (moved.isEmpty()) return false;
+    struct Place {
+        bool found = false;
+        QVariantMap volume;
+        // Of the files that the folder holds.
+        QHash<QString, PlaybackRecord> records;
+    };
+    relocating.ask([from, destination, names, volumeAt = volumeAt] {
+        if (destination == from) return Place{QFileInfo(from).isDir(), {}, {}};
+        Place place;
+        for (const auto &name : names)
+            if (const auto path = QDir(destination).filePath(name); QFileInfo(path).isFile()) place.records.insert(name, PlaybackStore().load(path));
+        place.found = !place.records.isEmpty();
+        if (place.found) place.volume = volumeAt(destination).toMap();
+        return place;
+    }, [this, from, destination, done](const Place &place) {
+        if (place.found && destination != from) move(from, destination, place.volume, place.records);
+        done(place.found);
+    });
+}
+
+// Moves only the files the folder holds. Any others keep their place and their card.
+void History::move(const QString &from, const QString &to, const QVariantMap &volume, const QHash<QString, PlaybackRecord> &records) {
     forgetRemoval();
-    const auto volume = volumeAt(destination).toMap();
-    PlaybackStore store;
     for (auto &entry : entries) {
         auto row = entry.toMap();
         const QFileInfo file(row["path"].toString());
-        if (file.absolutePath() != from || !moved.contains(file.fileName())) continue;
-        const auto path = target.filePath(file.fileName());
+        if (file.absolutePath() != from || !records.contains(file.fileName())) continue;
+        const auto path = QDir(to).filePath(file.fileName());
         row["path"] = path;
         if (volume.isEmpty()) row.remove("volume");
         else row["volume"] = volume;
         entry = row;
         // A copy on another drive has no record of its own. Resume where History left off.
         const double position = row["position"].toDouble(), duration = row["duration"].toDouble();
-        if (duration <= 0) continue;
-        auto record = store.load(path);
-        if (record.hasSavedData()) continue;
+        // It can have been played since the drive was asked.
+        auto record = PlaybackStore().latest(records[file.fileName()]);
+        if (duration <= 0 || record.hasSavedData()) continue;
         record.position = position;
         record.duration = duration;
-        store.save(path, record);
+        PlaybackStore().save(path, record);
     }
     // The copy may already have its own History. Keep the latest play of each file.
     QSet<QString> seen;
@@ -735,13 +764,12 @@ bool History::relocate(const QString &from, const QString &to) {
     }
     folders.remove(from);
     persist();
-    scan(destination);
+    scan(to);
     // Files the chosen folder didn't hold keep their card at the old place.
     if (std::any_of(entries.cbegin(), entries.cend(), [&](const QVariant &entry) {
             return QFileInfo(entry.toMap()["path"].toString()).absolutePath() == from;
         })) scan(from);
     watchMounts();
-    return true;
 }
 
 QVariantList History::groups() const {

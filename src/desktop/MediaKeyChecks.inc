@@ -234,7 +234,9 @@
             history.opened(twin, 12, 0, {}, false, {}, {}, disk);
             history.refresh();
             media.continueLast();
-            if (!history.relocate(drive + "/Twin", drive + "/Moved")) return false;
+            bool relocated = false;
+            history.relocate(drive + "/Twin", drive + "/Moved", [&relocated](bool found) { relocated = found; });
+            if (!relocated) return false;
             if (!until("a key that opened Player continues a video that has moved with its folder", [&] {
                 return player.loaded && !player.paused && player.path() == moved;
             })) return false;

@@ -32,7 +32,7 @@ class ClipExport final : public QObject {
     Q_PROPERTY(double progress MEMBER progress NOTIFY progressChanged)
 public:
     explicit ClipExport(Playback &player);
-    bool running() const { return run.running(); }
+    bool running() const { return run.running() || asking.waiting(); }
     bool isEditing() const { return editing; }
     bool previewing() const { return previewTimer.isActive(); }
     bool canExport() const;
@@ -83,6 +83,8 @@ private:
     QElapsedTimer elapsed;
     SubtitleTiming timing;
     ClipRun run;
+    // The folder and the files, before and after FFmpeg.
+    DriveQuestion asking;
     bool editable() const;
     ClipRange surrounding() const;
     QVariantList formats() const;
@@ -104,5 +106,7 @@ private:
     bool apply(QString name, int mode, int subtitle);
     void launch(const QString &directory);
     // Saves what FFmpeg made in the folder, unless something went wrong.
-    void finish(const QString &problem, std::unique_ptr<JobFolder> folder);
+    void finish(const QString &problem, ClipFolder made);
+    void end(const QString &problem, const QString &saved = {});
+    void report();
 };
