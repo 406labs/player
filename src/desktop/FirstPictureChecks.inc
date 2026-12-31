@@ -77,7 +77,7 @@
             };
             const auto close = [&] {
                 player.showHistory();
-                // The key does nothing while History still reads the folder.
+                // The key would wait while History still reads the folder.
                 return until("History is back before the next opening", [&] {
                     return !player.loaded && look().episode == 0 && !history.loading(QFileInfo(episode(1)).absolutePath());
                 });

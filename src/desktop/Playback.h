@@ -257,6 +257,8 @@ signals:
     // Explicit actions and automatic power profile changes share the playback card.
     void indicatorRequested(QString symbol, QString text, double progress);
     void seekRequested(double target, bool forward);
+    // A file has been chosen, which Player may still have to find.
+    void openingStarted();
     // Next is the file that follows, or empty without one.
     void mediaChanging(const QString &next);
     void mediaReady();

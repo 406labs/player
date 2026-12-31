@@ -3,6 +3,7 @@
 #include "MediaArtwork.h"
 
 #include "MediaCommand.h"
+#include <QDeadlineTimer>
 #include <QElapsedTimer>
 #include <QImage>
 #include <QObject>
@@ -84,15 +85,18 @@ public:
     void command(MediaCommand action, double value = 0);
     // Shows the window when something in it needs an answer, as after a media key.
     void bringForward();
-    // The key has opened Player, so the last video continues as soon as History can tell whether it's there.
+    // Continues the last video as its card in History does, as soon as History can tell whether it's there. For the
+    // key, also when it has opened Player.
     void continueLast();
+    // How long the key counts while a drive doesn't answer, in milliseconds. A disk that sleeps can take half of it to
+    // start, but after minutes nobody expects a video any more. Tests set 0.
+    static inline int patience = 30000;
     double position() const;
     // The last video, paused where it continues, or a state that isn't playable without one.
     DesktopMediaState last() const;
 
 private:
     void refresh();
-    void resume();
     void toggle();
     void historyChanged();
     void requestArtwork(const QString &file, double seconds);
@@ -104,7 +108,8 @@ private:
     QElapsedTimer clock;
     // The key has opened a video that hasn't loaded yet.
     bool showWhenLoaded = false;
-    // The last video in History when the key opened Player, while its folder is still being read.
+    // The last video in History when the key was pressed, until its folder has been read and its file found.
     QVariantMap awaited;
+    QDeadlineTimer expiry;
     std::unique_ptr<DesktopMediaBackend> backend;
 };
