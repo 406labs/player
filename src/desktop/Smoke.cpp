@@ -323,11 +323,15 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
     qInfo("PASS a headless run stays out of the Dock");
 #endif
     std::unique_ptr<QOpenGLFramebufferObject> target;
+    // Pixels per point, as on a display that is scaled.
+    qreal density = 1;
     const auto frame = [&] {
         gl.makeCurrent(&surface);
-        if (!target || target->size() != window.size()) {
-            target = std::make_unique<QOpenGLFramebufferObject>(window.size());
-            window.setRenderTarget(QQuickRenderTarget::fromOpenGLTexture(target->texture(), target->size()));
+        if (const auto pixels = (QSizeF(window.size()) * density).toSize(); !target || target->size() != pixels) {
+            target = std::make_unique<QOpenGLFramebufferObject>(pixels);
+            auto picture = QQuickRenderTarget::fromOpenGLTexture(target->texture(), pixels);
+            picture.setDevicePixelRatio(density);
+            window.setRenderTarget(picture);
         }
         control.polishItems(); control.beginFrame(); control.sync(); control.render(); control.endFrame();
     };
@@ -535,6 +539,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
         };
         if (qEnvironmentVariableIsSet("PLAYER_QT_QUIT_TEST")) {
 #include "QuittingChecks.inc"
+            return true;
+        }
+        if (qEnvironmentVariableIsSet("PLAYER_QT_START_TEST")) {
+#include "StartScreenChecks.inc"
             return true;
         }
         if (qEnvironmentVariableIsSet("PLAYER_QT_LINES_TEST")) {

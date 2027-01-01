@@ -20,6 +20,8 @@ public:
     // On Wayland, activation is the launching process's token, without which the
     // compositor only marks the window as wanting attention.
     void open(const QUrl &url, const QString &activation = {});
+    // A file has arrived that waits for the player.
+    bool hasFile() const { return pending.isValid(); }
 protected:
     bool event(QEvent *event) override;
 private:

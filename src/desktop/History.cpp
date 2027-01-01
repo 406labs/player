@@ -599,6 +599,16 @@ void History::scan(const QString &folder) {
     }));
 }
 
+int History::reading() const {
+    return int(unannounced.size() + std::count_if(folders.cbegin(), folders.cend(), [](const Folder &folder) { return folder.loading; }));
+}
+
+bool History::usable() const {
+    for (auto it = folders.cbegin(); it != folders.cend(); ++it)
+        if (it->readable && !loading(it.key())) return true;
+    return false;
+}
+
 void History::announce(const QString &folder) {
     watchMounts();
     // Each notification rebuilds every History card. Publish scans that

@@ -12,6 +12,8 @@ class LinuxAppearance final : public QObject {
 public:
     LinuxAppearance();
     QVariant dark() const;
+    // Whether the desktop has answered, or there is none to ask.
+    bool known() const { return answered; }
 signals:
     void darkChanged();
 private slots:
@@ -19,4 +21,5 @@ private slots:
 private:
     QDBusPendingReply<QDBusVariant> initial;
     QVariant changedScheme;
+    bool answered = false;
 };
