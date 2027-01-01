@@ -43,10 +43,7 @@ static constexpr uint64_t holdReply = 16;
 static constexpr uint64_t texturesReply = 13;
 static constexpr uint64_t pauseChangedReply = 14;
 static constexpr uint64_t textScaleReply = 17;
-// The number of the seek follows in the higher bits.
-static constexpr uint64_t seekReply = 10, positionReply = 11, endedReply = 12;
-// The equalizer's own requests have 13.
-static constexpr int seekShift = 8;
+// Playback.h has 10 to 12, for a seek and the questions after it. The equalizer's own requests have 13.
 
 // The names of the codecs mpv can decode. They come with its FFmpeg, so one player speaks for all.
 static const QSet<QString> &decoders(mpv_handle *mpv) {
@@ -213,8 +210,9 @@ Playback::Playback(PreviewImages *provider, History &recent, bool headless) : hi
             return;
         }
         if (atEnd()) {
-            finishPlayback();
-            emit changed();
+            // Only where the jump landed is still missing, and it decides what the end means.
+            askForPosition();
+            if (!scrubbing) seekTimeout.start();
             return;
         }
         // A paused decoder may never send another time-pos after an imprecise seek.
@@ -1180,7 +1178,7 @@ void Playback::togglePause() {
     pressedAt = current ? position : -1;
     // Nothing is left to play where a cut file stops, also after a jump that found nothing and went back there.
     const bool stopped = current && !unproven && cutAt >= 0 && position > cutAt - .05;
-    if (atEnd() || completed || stopped) {
+    if ((atEnd() && !unproven) || completed || stopped) {
         // A loop, or a start waiting for its end, plays again from its start, which keeps it.
         seekTo(abLoop.active() ? abLoop.start() : 0, false, false);
         current = true;
@@ -1387,7 +1385,9 @@ void Playback::seekAnswered(const mpv_event &event) {
         // Another answer to the same end changes nothing.
         const bool before = active->ended;
         active->ended = event.error >= 0 && *static_cast<int *>(static_cast<mpv_event_property *>(event.data)->data);
-        if (active->ended && !before) finishPlayback();
+        // The end means nothing until it's clear where the jump before it landed. mpv can give the jump's target as its time
+        // for a moment after landing. At the end its time is final, so the answer to this question decides.
+        if (active->ended && !before) unproven ? askForPosition() : finishPlayback();
         emit changed();
         return;
     }
@@ -1396,10 +1396,15 @@ void Playback::seekAnswered(const mpv_event &event) {
         const bool settled = !seekInProgress();
         // An answer from before the pause isn't where it stopped.
         if (!active->pauses) pausing = false;
+        std::optional<double> landed;
         // Without a time, as when the file has just ended, Player's own is saved.
-        if (event.error >= 0) positionChanged(*static_cast<double *>(static_cast<mpv_event_property *>(event.data)->data), true);
-        // The end came while the slider was still held.
-        if (atEnd() && (unproven || !settled)) finishPlayback();
+        if (event.error >= 0) {
+            const double time = *static_cast<double *>(static_cast<mpv_event_property *>(event.data)->data);
+            if (seekState == SeekState::Landed && played(time)) landed = qBound(0., time, duration);
+            positionChanged(time, true);
+        }
+        // The end came first, or while the slider was still held.
+        if (atEnd() && (unproven || !settled)) finishPlayback(landed);
         if (settled && paused) save();
         emit changed();
         return;
@@ -1867,17 +1872,16 @@ bool Playback::startOverShortened() {
     playFrom(0);
     return true;
 }
-void Playback::finishPlayback() {
+void Playback::finishPlayback(std::optional<double> landed) {
     if (!loaded || completed || scrubbing || startOverShortened()) return;
     updateEstimate();
     if (!atEnd()) return;
     if (checkingEnd) {
         seekTimeout.stop();
-        const auto time = readTime();
-        return endChecked(time && !endedEarly(*time, duration));
+        return endChecked(landed && !endedEarly(*landed, duration));
     }
     if (waitsForPlay()) {
-        if (const auto time = unproven ? readTime() : std::nullopt) reach(*time);
+        if (unproven && landed) reach(*landed);
         // Without anything at the target, the search below goes on. It finds out where to stay.
         if (!unproven) return waitAtEnd();
     } else if (abLoop.looping() && !sleep.expiring()) {
@@ -1892,7 +1896,7 @@ void Playback::finishPlayback() {
     endBlend();
     dropNext();
     // After a jump past the end of the data, mpv shows the last picture before that, or nothing at all.
-    if (unproven) if (const auto time = readTime()) reach(*time);
+    if (unproven && landed) reach(*landed);
     // mpv reports the same end when the rest of the file is missing. Then the place stays, and nothing follows.
     // An estimated length can be far too long, so it says nothing about that.
     bool early = !estimatedLength && endedEarly(unproven ? 0 : position + active->stood, duration);

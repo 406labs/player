@@ -49,6 +49,8 @@ class Playback : public QObject {
     friend class AudioWaveform;
     friend class SubtitleSync;
     friend class ClipExport;
+    // Lets the smoke test ask mpv the same questions as Player, to put the answers in another order.
+    friend struct PlaybackProbe;
     Q_OBJECT
     Q_PROPERTY(QString title MEMBER title NOTIFY changed)
     Q_PROPERTY(QString audioTitle MEMBER audioTitle NOTIFY changed)
@@ -402,7 +404,8 @@ private:
     void fileLoaded(std::optional<double> blendStart = {});
     QString audioTitle, audioArtist, audioCover;
     void clearCompletion();
-    void finishPlayback();
+    // After a jump, this waits for mpv's time there, and gets it. Without one, mpv found nothing at the target.
+    void finishPlayback(std::optional<double> landed = {});
     // Saves the place, and goes on to what follows unless the file ended early.
     void endReached(bool early);
     // Looks, silently, whether the file has anything near its end. A whole one does, even if a jump there found nothing.
@@ -471,6 +474,9 @@ private:
     // the picture it wants drawn.
     enum class SeekState { Landed, Sent, Accepted, Started } seekState = SeekState::Landed;
     uint32_t seekNumber = 0;
+    // The latest seek's request and the questions after it. Its number follows in the higher bits.
+    static constexpr uint64_t seekReply = 10, positionReply = 11, endedReply = 12;
+    static constexpr int seekShift = 8;
     // Whether mpv may not have begun the latest seek yet.
     bool seekWaits() const;
     // A track change goes along with it.
