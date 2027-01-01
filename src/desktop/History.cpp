@@ -262,13 +262,30 @@ bool History::supportsMedia(const QFileInfo &info) {
     return mediaSuffixes().contains(info.suffix().toLower());
 }
 
-QStringList History::folderFiles(const QDir &directory) {
+QStringList History::folderFiles(const QDir &directory, QHash<QString, QString> *links) {
     QStringList files;
     // macOS leaves a "._" file beside each file on a drive that can't hold its extra data. Only Windows lists them.
     for (const auto &entry : directory.entryInfoList(QDir::Files | QDir::Readable, QDir::Unsorted))
-        if (supportsMedia(entry) && !entry.fileName().startsWith("._")) files.append(entry.fileName());
+        if (supportsMedia(entry) && !entry.fileName().startsWith("._")) {
+            files.append(entry.fileName());
+            if (links && entry.isSymbolicLink()) links->insert(entry.fileName(), entry.canonicalFilePath());
+        }
     sortNaturally(files);
     return files;
+}
+
+QStringList History::once(const QDir &directory, const QStringList &files, const QHash<QString, QString> &links, const QString &current) {
+    if (links.isEmpty()) return files;
+    const auto real = [&](const QString &name) { return links.value(name, directory.filePath(name)); };
+    QSet<QString> seen{real(current)};
+    QStringList found;
+    for (const auto &name : files) {
+        const auto file = real(name);
+        if (name != current && seen.contains(file)) continue;
+        seen.insert(file);
+        found.append(name);
+    }
+    return found;
 }
 
 void History::persist() {
@@ -296,7 +313,6 @@ void History::opened(const QString &path, double duration, int bookmarkCount, co
     entries.prepend(row);
     if (entries.size() > limit) entries.removeLast();
     folders.clear();
-    enter(path);
     persist();
 }
 
@@ -582,7 +598,8 @@ void History::scan(const QString &folder) {
         }
         result.video.files.clear();
         result.audio.files.clear();
-        for (const auto &name : folderFiles(dir)) {
+        result.links.clear();
+        for (const auto &name : folderFiles(dir, &result.links)) {
             const bool audio = audioFile(knownAudio, name);
             (audio ? result.audio : result.video).files.append(name);
         }
@@ -822,12 +839,14 @@ QVariantList History::groups() const {
             value = row;
         }
         auto card = rows.first().toMap();
-        const int index = section.files.indexOf(card["name"].toString());
+        const auto once = History::once(dir, section.files, state.links, card["name"].toString());
+        const int index = once.indexOf(card["name"].toString());
         card["folder"] = folder;
         const auto home = QDir::homePath();
         card["displayFolder"] = QDir::toNativeSeparators(folder == home || folder.startsWith(home + "/")
                                                             ? "~" + folder.mid(home.size()) : folder);
         card["filenames"] = section.files;
+        card["once"] = once;
         card["finished"] = audio ? QStringList{} : state.finished;
         card["expanded"] = section.expanded;
         card["loading"] = state.loading;
@@ -851,7 +870,7 @@ QVariantList History::groups() const {
         const double sample = position > 1 && !card["watched"].toBool() ? position : card["duration"].toDouble() * .3;
         card["still"] = imageUrl(card["path"].toString(), audio ? QStringLiteral("keep/audio")
                                                                 : "keep/" + QString::number(qint64(sample)));
-        card["next"] = index >= 0 && index + 1 < section.files.size() ? dir.filePath(section.files.at(index + 1)) : QString();
+        card["next"] = index >= 0 && index + 1 < once.size() ? dir.filePath(once.at(index + 1)) : QString();
         card["history"] = rows;
         if (section.expanded) {
             QVariantList files;

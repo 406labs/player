@@ -46,7 +46,11 @@ class History final : public QObject {
 public:
     History();
     static bool supportsMedia(const QFileInfo &info);
-    static QStringList folderFiles(const QDir &directory);
+    // Fills links with the files that links among them lead to.
+    static QStringList folderFiles(const QDir &directory, QHash<QString, QString> *links = nullptr);
+    // The files without further names of the same one, so that an episode never follows itself. Of several names the
+    // first counts, or the current one.
+    static QStringList once(const QDir &directory, const QStringList &files, const QHash<QString, QString> &links, const QString &current);
     QStringList playbackFiles(const QFileInfo &current, QStringList files, bool audio) const;
     void opened(const QString &path, double duration, int bookmarkCount, const QString &chapter,
                 bool audio, const QString &trackTitle, const QString &artist, const Volume &volume);
@@ -122,6 +126,7 @@ private:
     };
     struct Folder {
         Section video, audio;
+        QHash<QString, QString> links;
         QStringList finished;
         QVariantMap records;
         bool loading = true, readable = false;
