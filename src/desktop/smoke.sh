@@ -419,7 +419,7 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
     # Plays from a drive and then works with its files, and notes what the window's thread asks it. The drive stops
     # answering now and then. An installed package has no stand-ins to make subtitles with.
     watch=$(ls "$(dirname "$binary")"/drive-watch.* 2>/dev/null || true)
-    for part in opening work; do
+    for part in opening links work; do
         drive="$tmp/Drive for $part/Watched drive"
         mkdir -p "$drive/Songs"
         for number in 1 2 3; do cp "$tmp/Episode 2.mkv" "$drive/Show S01E0$number.mkv"; done
@@ -429,8 +429,21 @@ if [ -z "${PLAYER_QT_SOAK_SECONDS:-}" ]; then
         if [ $part = opening ]; then
             PLAYER_QT_DRIVE_TEST="$(native "$(cd "$drive" && pwd -P)")"
             export PLAYER_QT_DRIVE_TEST
-        else
+        elif [ $part = links ]; then
             unset PLAYER_QT_DRIVE_TEST
+            mkdir "$drive/Show" "$drive/Store"
+            for number in 1 3 5; do cp "$tmp/Episode 2.mkv" "$drive/Show/Lanterns $number.mkv"; done
+            for number in 6 7 8; do cp "$tmp/Episode 2.mkv" "$drive/Store/Other $number.mkv"; done
+            cp "$tmp/Episode 2.srt" "$drive/Store/Other 7.srt"
+            # Without this, MSYS2 makes copies. Windows makes links only for an administrator or in Developer Mode.
+            export MSYS=winsymlinks:nativestrict
+            if ! { ln -s "../Store/Other 7.mkv" "$drive/Show/Lanterns 2.mkv" && ln -s "Lanterns 3.mkv" "$drive/Show/Lanterns 4.mkv" &&
+                ln -s Show "$drive/Way"; }; then echo "SKIP linked episodes, because this computer makes no links"; unset MSYS; continue; fi
+            unset MSYS
+            PLAYER_QT_LINKS_TEST="$(native "$(cd "$drive" && pwd -P)")"
+            export PLAYER_QT_LINKS_TEST
+        else
+            unset PLAYER_QT_LINKS_TEST
             [ -x "$(dirname "$binary")/local-transcription-tests" ] && [ -x "$(dirname "$binary")/local-translation-tests" ] || continue
             mkdir "$drive/Shots" "$drive/Moved"
             cp "$tmp/Episode 2.mkv" "$drive/Moved/Show S01E03.mkv"

@@ -107,6 +107,8 @@ public:
     ABLoop abLoop{*this};
     Loudness loudness{[this](double dB, bool rewrite) { return applyLoudness(dB, rewrite); }};
     const QString &mediaPath() const { return file; }
+    // Its name in the folder that episodes come from, which can be a link to mediaPath().
+    const QString &listedPath() const { return media.listed; }
     // The file's own timestamp at position 0.
     double startTime() const { return demuxerStart; }
     // Of the picture, or 0 if it isn't known.
@@ -271,8 +273,8 @@ signals:
     void seekRequested(double target, bool forward);
     // A file has been chosen, which Player may still have to find.
     void openingStarted();
-    // Next is the file that follows, or empty without one.
-    void mediaChanging(const QString &next);
+    // With the listed path of the file that follows, or nothing without one.
+    void mediaChanging(const QString &listedPath);
     void mediaReady();
     // The open file has the tracks and the choices that were saved with it.
     void tracksRestored();
@@ -398,7 +400,7 @@ private:
     void leave(const QString &next, const std::function<void()> &go);
     void beginFile(const MediaFile &found);
     // The file about to open, if any. A measurement of any other file stops.
-    void resetMedia(const QString &opening = {});
+    void resetMedia(const MediaFile &opening = {});
     bool rememberAspect = false;
     bool applyAspect(int index);
     void fileLoaded(std::optional<double> blendStart = {});
@@ -535,7 +537,7 @@ private:
     bool holding = false, resumeAfterHold = false;
     double requestedStart = -1;
     struct LookUp {
-        // Without a file, it began in History.
+        // The file's listed path. Without one, it began in History.
         QString file;
         double position = 0;
         // How much of the file here has played.
@@ -550,6 +552,8 @@ private:
     void enterHistory();
     bool lowCache = false;
     int previousIndex = -1, nextIndex = -1;
+    // Those that Next, Previous and autoplay go through: each file under one name.
+    QStringList once;
     TVmaze *ordering = nullptr;
     void updateOrder();
     void scanFolder(int direction = 0);

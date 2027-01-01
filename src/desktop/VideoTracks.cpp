@@ -3,6 +3,7 @@
 #include "MediaTypes.h"
 #include "TrackPreferences.h"
 #include "TranscriptionLanguage.h"
+#include "Volumes.h"
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -99,7 +100,10 @@ VideoTracks VideoTracks::parse(const QByteArray &probe, const QString &video, co
 }
 
 void VideoTracks::addOutside(const QString &video, const PlaybackRecord &record) {
-    for (const auto &file : beside(video)) add(file, video, record);
+    // If the video is a link, playback finds the ones next to the file it leads to.
+    const auto real = behindLink(video);
+    for (const auto &file : beside(real)) add(file, real, record);
+    if (real != video) for (const auto &file : beside(video)) add(file, video, record);
     const auto generated = record.generatedSubtitles();
     for (const auto &file : record.externalSubtitles) {
         const auto made = std::find_if(generated.begin(), generated.end(), [&](const auto &track) { return track.path == file; });

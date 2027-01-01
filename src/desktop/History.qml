@@ -70,8 +70,8 @@ Rectangle {
     function nextFile(group) {
         const rev = tvmaze.revision
         if (group.audio || !tvmaze.options.order || !group.watched || !group.available) return group.next
-        const index = tvmaze.adjacent(group.path, group.filenames, 1)
-        return index >= 0 ? group.folder + "/" + group.filenames[index] : ""
+        const index = tvmaze.adjacent(group.path, group.once, 1)
+        return index >= 0 ? group.folder + "/" + group.once[index] : ""
     }
     // What a card continues with: its file, or the next one once that is finished.
     function continuation(group) { return group.watched && nextFile(group) || group.path }

@@ -768,7 +768,7 @@ int main(int argc, char **argv) {
     const auto listEpisodes = [&] {
         // While another file opens, the list stays.
         if (player.mediaPath().isEmpty()) return;
-        lineSearch.setEpisodes(QFileInfo(player.mediaPath()).absolutePath(), player.episodes);
+        lineSearch.setEpisodes(QFileInfo(player.listedPath()).absolutePath(), player.episodes);
         lineSearch.recheck();
     };
     QObject::connect(&player, &Playback::folderChanged, &lineSearch, listEpisodes);

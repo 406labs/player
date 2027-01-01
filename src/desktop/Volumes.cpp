@@ -116,6 +116,19 @@ Volume guessVolume(const QString &folder) {
 }
 }
 
+QString behindLink(const QString &path) {
+    const QFileInfo info(path);
+    const auto file = info.isSymbolicLink() ? info.canonicalFilePath() : QString();
+    return file.isEmpty() ? path : file;
+}
+
+QString listedPath(const QString &path) {
+    const QFileInfo info(path);
+    if (!info.isSymbolicLink()) return info.canonicalFilePath();
+    // Written as Qt lists it. On macOS, others can write the same name differently.
+    return QDir(info.dir().canonicalPath()).filePath(QFile::decodeName(QFile::encodeName(info.fileName())));
+}
+
 QVariantMap Volume::toMap() const {
     if (isEmpty()) return {};
     QVariantMap map{{"root", root}, {"name", name}};

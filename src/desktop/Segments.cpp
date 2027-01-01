@@ -162,7 +162,7 @@ void Segments::detect() {
     emit rangesChanged();
     update();
     if (stream < 0 || player.duration < 100 || assumed.contains(path) || ((!limit || cache.isEmpty()) && player.episodes.size()<2)) return;
-    queue.start([this, request, path, audio, duration = player.duration, start = player.startTime(),
+    queue.start([this, request, listed = player.listedPath(), audio, duration = player.duration, start = player.startTime(),
                  files = player.episodes, budget = limit] {
         if (request != generation) return;
         const auto publish = [this, request](const QList<Segment> &segments, bool settled) {
@@ -170,7 +170,7 @@ void Segments::detect() {
                 if (request == generation) receive(segments, settled);
             });
         };
-        const auto segments = EpisodeAudio::analyze(path, audio, duration, files, budget ? cache : QString(), generation, request, start, publish);
+        const auto segments = EpisodeAudio::analyze(listed, audio, duration, files, budget ? cache : QString(), generation, request, start, publish);
         publish(segments, true);
         const auto count = EpisodeAudio::trim(cache, budget * 1000000LL, older);
         QMetaObject::invokeMethod(this, [this, request, count, audio, any = !segments.isEmpty()] {
