@@ -16,6 +16,7 @@
 #include "StuckProgram.h"
 #include "FinderTracking.h"
 #include <QFile>
+#include <QFontDatabase>
 #include "SubtitleSync.h"
 #include "PictureTaker.h"
 #include "Playback.h"

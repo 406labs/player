@@ -50,6 +50,8 @@ Item {
         view.forceActiveFocus()
         sidebar.select(page)
     }
+    // Keeps what the open page holds typed but not applied, if it's valid, and drops the rest.
+    function keepTyped() { if (pageLoader.item && pageLoader.item.keepTyped) pageLoader.item.keepTyped() }
     function close() {
         floatingOpen = false
         floating.hide()

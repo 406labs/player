@@ -879,6 +879,9 @@ int main(int argc, char **argv) {
     auto *ui = qobject_cast<QQuickItem *>(object.get());
     if (!ui) { qCritical().noquote() << component.errorString(); return 2; }
     ui->setParentItem(window->contentItem());
+    // Closing the windows to quit takes the focus from a Settings field in its own window, which saves what it holds,
+    // but not from one inside the player. Both go by the same rule before either window closes.
+    app.beforeQuit = [ui = QPointer<QQuickItem>(ui)] { if (ui) QMetaObject::invokeMethod(ui, "keepTypedSettings"); };
     DesktopMedia desktopMedia(player, *window, smoke ? nullptr : &DesktopMediaBackend::create);
     // A media key can leave a video while another app is in front.
     QObject::connect(&openSubtitles, &OpenSubtitles::askingChanged, &desktopMedia, [&] { if (openSubtitles.asking()) desktopMedia.bringForward(); });

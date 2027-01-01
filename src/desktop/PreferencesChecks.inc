@@ -1011,6 +1011,29 @@
                 if (!staysOpen("a click outside keeps a subtitle font that isn't applied yet", [&] {
                     return item("subtitleFont")->property("text") == "Helvetica Neue";
                 })) return false;
+                {
+                    // Quitting keeps a typed font only when one has that whole name. Half a name is dropped.
+                    const auto font = prefs->property("subtitleFont").toString();
+                    QString other;
+                    for (const auto &family : QFontDatabase::families())
+                        if (family.size() > 4 && family.compare(font, Qt::CaseInsensitive)) { other = family; break; }
+                    const auto half = other.left(other.size() / 2);
+                    if (other.isEmpty() || QFontDatabase::families().contains(half, Qt::CaseInsensitive)) {
+                        qCritical("FAIL there is a font to type in the smoke test");
+                        return false;
+                    }
+                    item("subtitleFont")->setProperty("text", half);
+                    QMetaObject::invokeMethod(&root, "keepTypedSettings");
+                    if (!until("quitting drops half a font name", [&] {
+                        return prefs->property("subtitleFont") == font && item("subtitleFont")->property("text") == font;
+                    })) return false;
+                    item("subtitleFont")->setProperty("text", other);
+                    QMetaObject::invokeMethod(&root, "keepTypedSettings");
+                    if (!until("quitting keeps a typed font that exists", [&] {
+                        return prefs->property("subtitleFont") == other && QSettings().value("playbackSettings/subtitleFont") == other;
+                    })) return false;
+                    prefs->setProperty("subtitleFont", font);
+                }
                 item("subtitleFont")->setProperty("text", prefs->property("subtitleFont"));
                 click(item("onlineSettings"), .5);
                 if (!until("the API key field shows", [&] { return item("onlineKey") != nullptr; })) return false;

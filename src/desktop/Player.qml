@@ -471,6 +471,12 @@ FocusScope {
     // The page on screen, or -1 while Settings is closed.
     readonly property int settingsPage: settings.shown ? settings.item.page : -1
     function openSettings() { settings.open() }
+    // Quitting, or closing the window, keeps what a Settings field holds only if it's valid.
+    function keepTypedSettings() { if (settings.item) settings.item.keepTyped() }
+    Connections {
+        target: root.Window.window
+        function onClosing() { root.keepTypedSettings() }
+    }
     function showSettings(page) {
         settings.load().page = page
         settings.open()
