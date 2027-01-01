@@ -1,4 +1,5 @@
 #include "PlaybackStore.h"
+#include "FinishedFiles.h"
 #include "TranscriptionLanguage.h"
 #include "Volumes.h"
 
@@ -15,7 +16,6 @@
 #include <QSettings>
 #include <QStorageInfo>
 #include <QStringDecoder>
-#include <QTemporaryFile>
 #include <algorithm>
 #include <cmath>
 
@@ -513,24 +513,17 @@ void PlaybackRecord::setDelay(bool audio, const QString &key, double seconds) {
 
 QString GeneratedSubtitle::writeCopy(const QString &folder, const QString &media, const QByteArray &srt) const {
     const QDir dir(folder);
-    QTemporaryFile staged(dir.filePath(".player-XXXXXX"));
-    // Linux may use an unnamed inode. Give it a name while open so a
-    // collision can be retried on Qt versions that close it on rename.
-    if (!staged.open() || staged.fileName().isEmpty() || staged.write(srt) != srt.size() || !staged.flush()) return {};
-    staged.close();
+    FinishedFiles::NewFile staged(folder);
+    if (!staged.create() || staged.write(srt) != srt.size()) return {};
     const auto base = QFileInfo(media).completeBaseName() + (translatedFrom.isEmpty() ? ".Transcribed" : ".Translated");
     for (int i = 1; i <= 1000; ++i) {
         const auto suffix = i == 1 ? QString() : QString(" (%1)").arg(i);
         const auto destination = dir.filePath(base + suffix + "." + language + ".srt");
         if (QFileInfo::exists(destination)) continue;
-        // Same-volume, no-replace rename. A concurrent writer can win the
-        // name between checking it and publishing our copy.
-        if (staged.rename(destination)) {
-            staged.setAutoRemove(false);
-            return QFileInfo(destination).canonicalFilePath();
-        }
-        const QFileInfo collision(destination);
-        if (!collision.exists() && !collision.isSymLink()) return {};
+        const auto outcome = staged.place(destination);
+        if (outcome == FinishedFiles::Outcome::Done) return QFileInfo(destination).canonicalFilePath();
+        // A concurrent writer can win the name between checking it and publishing our copy.
+        if (outcome != FinishedFiles::Outcome::Taken) return {};
     }
     return {};
 }

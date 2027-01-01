@@ -1,5 +1,6 @@
 #include "LocalTranscription.h"
 #include "CrashedJob.h"
+#include "OtherPrograms.h"
 #include "TestWait.h"
 #include "TranscriptionLanguage.h"
 #include "WhisperProcess.h"
@@ -330,8 +331,15 @@ int main(int argc, char **argv) {
     QFile corrupt(task.resultPath());
     CHECK(corrupt.open(QFile::WriteOnly) && corrupt.write("bad") == 3);
     corrupt.close();
-    task.start("base", false, "ja");
-    CHECK(task.busy() && until(idle) && successes == 5);
+    {
+        // Another program has the damaged file open all the time.
+        const auto damaged = task.resultPath();
+        QFile other(damaged);
+        CHECK(other.open(QFile::ReadOnly));
+        task.start("base", false, "ja");
+        CHECK(task.busy() && until(idle) && task.error().isEmpty() && successes == 5);
+        CHECK(QFileInfo(task.resultPath()).size() > 3 && (task.resultPath() != damaged) == openFilesAreHeld);
+    }
     japanese["lang"] = "und";
     japanese["external"] = QString();
     task.setSource(video, true, 2, {japanese});

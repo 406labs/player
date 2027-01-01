@@ -1,5 +1,6 @@
 #include "TranscriptionModels.h"
 #include "CrashedJob.h"
+#include "OtherPrograms.h"
 #include "TestWait.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -34,6 +35,12 @@ int main(int argc, char **argv) {
     CHECK(server.listen(QHostAddress::LocalHost, 0));
     int requests = 0;
     QByteArray body, answer;
+    QTcpSocket *waiting = nullptr;
+    const auto send = [&](QTcpSocket *client) {
+        client->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: "
+                      + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+        client->disconnectFromHost();
+    };
     QObject::connect(&server, &QTcpServer::newConnection, &app, [&] {
         auto *client = server.nextPendingConnection();
         QObject::connect(client, &QTcpSocket::readyRead, client, [&, client] {
@@ -42,11 +49,8 @@ int main(int argc, char **argv) {
             if (!answer.isEmpty()) {
                 client->write(answer);
                 client->disconnectFromHost();
-            } else if (!body.isEmpty()) {
-                client->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: "
-                              + QByteArray::number(body.size()) + "\r\n\r\n" + body);
-                client->disconnectFromHost();
-            }
+            } else if (!body.isEmpty()) send(client);
+            else waiting = client;
         });
     });
     // Anyone may have these files. To change a model, add an entry with a new
@@ -291,6 +295,20 @@ int main(int argc, char **argv) {
     CHECK(restored.resolve("index").path == path && models.preferred() == "base");
     restored.remove("index");
     CHECK(!QFileInfo::exists(path) && QFileInfo::exists(existing));
+
+    // A download gets its name although another program opens every new file.
+    {
+        const auto watched = dir.filePath("models/Watched");
+        TranscriptionModels downloader(network, watched, helper, translation);
+        FileScanner scanner(watched);
+        waiting = nullptr;
+        body.clear();
+        downloader.download("index", false);
+        CHECK(until([&] { return waiting && scanner.tries > 0; }));
+        body = bytes;
+        send(waiting);
+        CHECK(until([&] { return !downloader.busy(); }) && downloader.error().isEmpty() && !downloader.resolve("index").path.isEmpty());
+    }
 
     // An app update recommends a new model.
     const auto entry = [&](const QString &id, const QString &replacedBy = {}) {

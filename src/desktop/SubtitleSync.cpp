@@ -1,4 +1,5 @@
 #include "SubtitleSync.h"
+#include "FinishedFiles.h"
 #include "SubtitleSource.h"
 #include "Playback.h"
 #include <QCryptographicHash>
@@ -677,10 +678,10 @@ void SubtitleSync::exportTo(const QString &path, bool preserveStyle, const std::
     QStringList originals{player.mediaPath()};
     for (const auto &track : player.subtitleTracks)
         if (const auto file = track.toMap().value("external").toString(); !file.isEmpty()) originals << file;
-    exporting.ask([path, originals, data = contents(timing, preserveStyle)] {
+    exporting.ask([path, originals, data = contents(timing, preserveStyle)](const DriveQuestion::Wanted &wanted) {
         for (const auto &original : originals) if (QFileInfo(original) == QFileInfo(path)) return false;
-        QSaveFile out(path);
-        return !data.isEmpty() && out.open(QIODevice::WriteOnly) && out.write(data) == data.size() && out.commit();
+        return !data.isEmpty() && FinishedFiles::persist([&] { return FinishedFiles::replace(path, data); },
+                                                         [&wanted] { return bool(wanted); }) == FinishedFiles::Outcome::Done;
     }, done);
 }
 
