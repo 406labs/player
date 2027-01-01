@@ -8,7 +8,7 @@
 
 // The file behind a link, or the same path if it isn't one.
 QString behindLink(const QString &path);
-// Where the file is listed: its real folder, and the name it has there, which can be a link. Empty without the file.
+// Where the file is listed: its real folder, and the name it has there, which can be a link. Empty if nothing is there.
 QString listedPath(const QString &path);
 
 // The drive or share holding a History folder. Player remembers where it was

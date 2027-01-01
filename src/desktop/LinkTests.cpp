@@ -95,7 +95,16 @@ int main(int argc, char **argv) {
     QSettings().setValue("resume/" + QString::fromLatin1(QCryptographicHash::hash(older.toUtf8(), QCryptographicHash::Sha256).toHex()), 12.);
     CHECK(store.load(older).resumePosition() == 12 && store.load(olderLink).resumePosition() == 12);
 
-    // A link whose file is gone is no episode, and has nothing saved.
-    CHECK(QFile::remove(older) && behindLink(olderLink) == olderLink && store.load(olderLink).position == 0);
+    // A link whose file is gone leads to nothing that Player could open, and has no progress. Windows still tells where the
+    // file was, the others don't.
+    CHECK(QFile::remove(older));
+    CHECK(!QFileInfo(behindLink(olderLink)).isFile());
+    CHECK(store.load(olderLink).position == 0);
+
+#ifdef Q_OS_WIN
+    // QTemporaryDir can't remove links to folders.
+    QDir().rmdir(way);
+    QDir().rmdir(junction);
+#endif
     return 0;
 }
