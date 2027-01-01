@@ -43,7 +43,8 @@
             const auto play = [&](const QString &name, double from) {
                 PlaybackStore store;
                 auto record = saved(name);
-                record.updateProgress(0, 34);
+                // Not watched yet. The very start wouldn't count as a place.
+                record.updateProgress(1, 34);
                 store.save(folder.filePath(name), record);
                 player.openAt(folder.filePath(name), from);
                 const bool plays = until("a file plays before its paused end", [&] {
@@ -380,7 +381,10 @@
             }
 
             // A cut file has nothing left to play there. The first press of play finds that out, and the second starts it over.
-            for (const bool busy : {false, true}) {
+            // Two quick presses while the window is busy leave it paused. mpv then says that it's at the end before it says
+            // where the jump landed.
+            enum class Landing { Free, Busy, Pressed };
+            for (const auto landing : {Landing::Free, Landing::Busy, Landing::Pressed}) {
                 const auto cut = QFileInfo(folder.filePath("../Sound/Cut.mkv")).canonicalFilePath();
                 player.openAt(cut, 10);
                 if (!until("a cut video plays before a jump to its end", [&] { return player.path() == cut && player.loaded && !player.paused && player.position > 10.05 && player.position < 13; }))
@@ -388,7 +392,8 @@
                 player.togglePause();
                 if (!standsStill("a cut video is paused before the jump")) return false;
                 player.seek(31);
-                if (busy) holdToEnd();
+                if (landing != Landing::Free) holdToEnd();
+                if (landing == Landing::Pressed) for (int press = 0; press < 2; ++press) player.togglePause();
                 const auto last = [&] {
                     QElapsedTimer still;
                     return until("a cut video stays at its last picture", [&] {
@@ -402,6 +407,74 @@
                 if (!last()) return false;
                 player.togglePause();
                 if (!until("the second press starts a cut video over", [&] { return !player.paused && player.position > .1 && player.position < 3; })) return false;
+            }
+
+            // mpv can also say that it's at the end before it says where a jump landed. Player then waits for that.
+            const auto endFirst = [&](double target) {
+                player.seek(target);
+                holdToEnd();
+                PlaybackProbe::askIfEnded(player);
+            };
+            int changes = 0;
+            QObject::connect(&player, &Playback::mediaChanging, &openings, [&] { ++changes; });
+            const auto goesOnOnce = [&](const QString &what, const QString &name, const QString &next) {
+                if (!finishes(what, name, next)) return false;
+                if (until(qPrintable(what + " opens one file"), [&] { return player.title == next && !player.paused && player.position > 1; }) && changes == 1) return true;
+                qCritical() << "FAIL" << what << "opens one file" << name << "next" << player.title << player.position << "files opened" << changes;
+                return false;
+            };
+            // A jump past the end while the file plays goes on to the next one, whatever mpv says first.
+            for (const auto &file : {std::pair{video, QString("2 Silent.mkv")}, {QString("4 Longer.mkv"), QString("5 Last.mp4")}, {song, QString("7 Song.m4a")}, {QString("8 Song.mkv"), QString("9 Last.flac")}})
+                for (const bool first : {false, true}) {
+                    if (!play(file.first, 5)) return false;
+                    changes = 0;
+                    if (first) endFirst(player.duration);
+                    else player.seek(player.duration);
+                    if (!goesOnOnce(first ? "a jump past the end, with the end first," : "a jump past the end", file.first, file.second)) return false;
+                }
+            // Without a time from mpv, Player looks for the end itself. A file that somebody paused stays there until play.
+            for (const auto &file : {std::pair{video, QString("2 Silent.mkv")}, {song, QString("7 Song.m4a")}}) for (const bool paused : {false, true}) {
+                if (!play(file.first, 5)) return false;
+                if (paused) {
+                    player.togglePause();
+                    if (!standsStill("a file is paused before a jump without a time")) return false;
+                }
+                changes = 0;
+                endFirst(player.duration);
+                PlaybackProbe::askForNoTime(player);
+                if (paused) {
+                    if (!stays("a paused file without a time", file.first, true)) return false;
+                    player.togglePause();
+                }
+                if (!goesOnOnce("an end without a time", file.first, file.second)) return false;
+            }
+            // A new jump, or another file, while Player waits for the landing. The old answers don't count any more.
+            for (const auto &name : {video, song}) for (const bool another : {false, true}) {
+                if (!play(name, 5)) return false;
+                changes = 0;
+                const QString chosen = "5 Last.mp4";
+                bool waited = false;
+                QObject meanwhile;
+                QObject::connect(&player, &Playback::changed, &meanwhile, [&] {
+                    if (waited || !PlaybackProbe::waitsForLanding(player)) return;
+                    waited = true;
+                    if (another) player.open(folder.filePath(chosen));
+                    else player.seek(10);
+                });
+                // Their answers come when the other file has taken over.
+                QObject::connect(&player, &Playback::mediaChanging, &meanwhile, [&] {
+                    PlaybackProbe::askIfEnded(player);
+                    PlaybackProbe::askForPosition(player);
+                });
+                endFirst(player.duration);
+                if (!until("Player waits for the landing of a jump", [&] { return waited; })) return false;
+                const bool right = another
+                    ? until("another file opens while Player waits for a landing", [&] { return player.title == chosen && !player.paused && player.position > 1 && player.position < 3; }) && changes == 1
+                    : playsOn("a new jump while Player waits for a landing", name) && changes == 0 && !saved(name).watched();
+                if (!right) {
+                    qCritical() << "FAIL old answers don't count" << name << "another file" << another << player.title << player.position << "files opened" << changes;
+                    return false;
+                }
             }
             player.showHistory();
             player.setVideoPolicy("ask");

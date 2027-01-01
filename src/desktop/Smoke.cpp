@@ -120,6 +120,17 @@ private:
 
 // In a window, Qt can draw in a thread of its own, unlike in the other checks. Opens the video there again and again, also
 // while the window is hidden and draws nothing.
+// Asks mpv what Player asks it after a jump.
+struct PlaybackProbe {
+    static void askIfEnded(Playback &player) { player.askIfEnded(*player.active); }
+    static void askForPosition(Playback &player) { player.askForPosition(); }
+    // The answer to this is an error, as if mpv had no time.
+    static void askForNoTime(Playback &player) {
+        mpv_get_property_async(player.handle(), Playback::positionReply | uint64_t(player.seekNumber) << Playback::seekShift, "no-time", MPV_FORMAT_DOUBLE);
+    }
+    // Player knows of the end, and not yet where the jump landed.
+    static bool waitsForLanding(const Playback &player) { return player.atEnd() && player.unproven; }
+};
 static bool opensInWindow(QQuickWindow &window, Playback &player) {
     if (!PictureTaker::running) {
         qInfo("SKIP opening in a window, because the graphics card draws the video");
