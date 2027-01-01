@@ -28,8 +28,10 @@ check_version "$image"
 check_version env -u APPIMAGE_EXTRACT_AND_RUN "$image" --appimage-extract-and-run
 (cd "$work" && "$image" --appimage-extract >/dev/null)
 tools=$work/squashfs-root/usr/bin
-"$tools/player-whisper" --version
-"$tools/player-translate" --version
+"$tools/player-whisper" --version | grep "(CPU: .*OPENMP"
+"$tools/player-translate" --version | grep "(CPU: .*OPENMP"
+# Not every system has OpenMP's library.
+test -s "$work/squashfs-root/usr/lib/libgomp.so.1"
 test -s "$work/squashfs-root/usr/share/doc/player/translate-LICENSE.txt"
 test -s "$work/squashfs-root/usr/share/doc/player/language-LICENSE.txt"
 test -s "$work/squashfs-root/usr/share/doc/player/whisper-LICENSE.txt"
