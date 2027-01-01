@@ -115,6 +115,10 @@ int main(int argc, char **argv) {
     static const QRegularExpression named(R"(^Player Translate .+ \(CPU: ([A-Z0-9_ ]+)(; GPU: .+)?\)$)");
     const auto features = named.match(QString::fromUtf8(version.readAllStandardOutput()).trimmed());
     CHECK(features.hasMatch());
+#ifndef Q_OS_MACOS
+    // Without OpenMP, a job almost stops while another program is busy.
+    CHECK(features.captured(1).split(' ').contains("OPENMP"));
+#endif
 #ifdef PLAYER_GGML_VARIANTS
     if ((CpuFeatures::detect() & CpuFeatures::Haswell) == CpuFeatures::Haswell)
         CHECK(features.captured(1).split(' ').contains("AVX2"));

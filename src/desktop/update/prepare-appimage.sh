@@ -350,8 +350,8 @@ APPIMAGE_EXTRACT_AND_RUN=1 "$work/linuxdeploy" --appdir "$app" --deploy-deps-onl
 # The GPU code uses the system's Vulkan loader, which matches its graphics drivers.
 if find "$app" -name 'libvulkan.so*' | grep .; then echo "The AppImage must not bring a Vulkan loader" >&2; exit 1; fi
 # Each helper must still find its engine and load a CPU variant after linuxdeploy moved things.
-"$app/usr/bin/player-whisper" --version | grep -F "(CPU: "
-"$app/usr/bin/player-translate" --version | grep -F "(CPU: "
+"$app/usr/bin/player-whisper" --version | grep "(CPU: .*OPENMP"
+"$app/usr/bin/player-translate" --version | grep "(CPU: .*OPENMP"
 doc=$app/usr/share/doc
 mkdir -p "$doc"/{player,mpv,ffmpeg,dav1d,libplacebo,libdisplay-info,chromaprint,librist,libjxl,highway,libva}
 cp "$here/../../LICENSE" "$build/whisper-LICENSE.txt" "$build/translate-LICENSE.txt" "$build/language-LICENSE.txt" "$doc/player/"

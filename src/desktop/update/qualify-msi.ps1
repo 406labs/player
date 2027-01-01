@@ -85,13 +85,17 @@ function Get-Entries([bool]$Machine) {
 
 function Assert-Installed($Scope, [string]$Version) {
     $folder = $Scope.Folder
-    foreach ($name in 'player.exe', 'player-whisper.exe', 'whisper-LICENSE.txt', 'player-translate.exe', 'translate-LICENSE.txt', 'language-LICENSE.txt', 'player-audio-thumbnail.dll', 'Player.installed', 'qt.conf', 'ffmpeg.exe') {
+    foreach ($name in 'player.exe', 'player-whisper.exe', 'whisper-LICENSE.txt', 'player-translate.exe', 'translate-LICENSE.txt', 'language-LICENSE.txt', 'player-audio-thumbnail.dll', 'libomp.dll', 'Player.installed', 'qt.conf', 'ffmpeg.exe') {
         Assert (Test-Path -LiteralPath (Join-Path $folder $name) -PathType Leaf) "Missing $name in $folder"
     }
     foreach ($name in 'player-whisper.exe', 'player-translate.exe') {
         $helper = Join-Path $folder $name
-        $probe = Start-Process -FilePath $helper -ArgumentList '--version' -Wait -PassThru -WindowStyle Hidden
+        $printed = New-TemporaryFile
+        $probe = Start-Process -FilePath $helper -ArgumentList '--version' -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $printed
+        $version = Get-Content -LiteralPath $printed -Raw
+        Remove-Item -LiteralPath $printed
         Assert ($probe.ExitCode -eq 0) "The installed $name did not start"
+        Assert ("$version" -cmatch '\(CPU: .*OPENMP') "The installed $name has no OpenMP: $version"
     }
     Assert ((Get-Content -LiteralPath (Join-Path $folder 'Player.version') -Raw).Trim() -eq $Version) 'Wrong installed version'
     # The package registers exactly what WindowsIntegration::registryValues() lists.

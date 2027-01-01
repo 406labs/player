@@ -130,8 +130,8 @@ jobs:
               test -s /usr/share/icons/hicolor/512x512/apps/player.png
               test -s /usr/share/player/NotoSansCJK-Regular.ttc
               test -x /usr/bin/player-audio-thumbnailer
-              /usr/bin/player-whisper --version | grep -F "(CPU: "
-              /usr/bin/player-translate --version | grep -F "(CPU: "
+              /usr/bin/player-whisper --version | grep "(CPU: .*OPENMP"
+              /usr/bin/player-translate --version | grep "(CPU: .*OPENMP"
               grep -Fq llama.cpp /usr/share/doc/player/copyright
               grep -Fq whisper.cpp /usr/share/doc/player/copyright
               grep -Fq cld2 /usr/share/doc/player/copyright
@@ -183,7 +183,7 @@ jobs:
           pacboy: >-
             clang:p llvm:p cmake:p ninja:p ccache:p qt6-declarative:p qt6-svg:p
             mpv:p ffmpeg:p chromaprint:p mesa:p openssl:p
-            vulkan-headers:p vulkan-loader:p shaderc:p spirv-headers:p
+            vulkan-headers:p vulkan-loader:p shaderc:p spirv-headers:p llvm-openmp:p
       - name: Remove the failed MSYS2 installation
         if: steps.msys2.outcome == 'failure'
         shell: pwsh

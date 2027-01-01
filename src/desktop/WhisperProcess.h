@@ -3,6 +3,9 @@
 #include "ProcessPriority.h"
 #include "WhisperProtocol.h"
 #include <QElapsedTimer>
+#ifndef Q_OS_MACOS
+#include <QProcessEnvironment>
+#endif
 #include <QTimer>
 
 // A fresh pipe and parser per invocation. A final event is provisional until
@@ -12,6 +15,21 @@ class WhisperProcess final : public MediaProcess {
 public:
     explicit WhisperProcess(QObject *parent) : MediaProcess(parent) {
         setStandardErrorFile(MediaProcess::nullDevice());
+#ifndef Q_OS_MACOS
+        // After every step, the engines' threads wait for each other. A waiting thread first keeps its
+        // processor busy and only then goes to sleep. While another program is busy, that takes the time
+        // the last thread needs, and the job almost stops. With these settings it sleeps almost at once.
+        // OpenMP reads them when the helper starts, so Player sets them, and only for the helper.
+        auto environment = QProcessEnvironment::systemEnvironment();
+#ifdef Q_OS_WIN
+        environment.insert("KMP_BLOCKTIME", "1us");
+        // Or it offers its processor to other programs a thousand times first, and waits for each of them.
+        environment.insert("KMP_USE_YIELD", "0");
+#else
+        environment.insert("GOMP_SPINCOUNT", "1000");
+#endif
+        setProcessEnvironment(environment);
+#endif
         connect(this, &MediaProcess::readyReadStandardOutput, this, &WhisperProcess::drain);
         connect(this, &MediaProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) emit complete("missing");
