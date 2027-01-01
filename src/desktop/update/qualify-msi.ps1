@@ -92,10 +92,10 @@ function Assert-Installed($Scope, [string]$Version) {
         $helper = Join-Path $folder $name
         $printed = New-TemporaryFile
         $probe = Start-Process -FilePath $helper -ArgumentList '--version' -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $printed
-        $version = Get-Content -LiteralPath $printed -Raw
+        $reported = Get-Content -LiteralPath $printed -Raw
         Remove-Item -LiteralPath $printed
         Assert ($probe.ExitCode -eq 0) "The installed $name did not start"
-        Assert ("$version" -cmatch '\(CPU: .*OPENMP') "The installed $name has no OpenMP: $version"
+        Assert ("$reported" -cmatch '\(CPU: .*OPENMP') "The installed $name has no OpenMP: $reported"
     }
     Assert ((Get-Content -LiteralPath (Join-Path $folder 'Player.version') -Raw).Trim() -eq $Version) 'Wrong installed version'
     # The package registers exactly what WindowsIntegration::registryValues() lists.
