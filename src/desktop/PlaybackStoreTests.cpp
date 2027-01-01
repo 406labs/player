@@ -86,8 +86,11 @@ int main(int argc, char **argv) {
             // Copies get their names although another program opens every new file.
             QTemporaryDir watched;
             FileScanner scanner(watched.path());
-            for (int i = 0; i < 100; ++i) CHECK(track.read(track.writeCopy(watched.path(), media, data)) == data);
-            CHECK(scanner.tries > 0 && QDir(watched.path()).entryList(QDir::Files | QDir::Hidden).size() == 100);
+            for (int i = 0; i < 100; ++i) {
+                scanner.look();
+                CHECK(track.read(track.writeCopy(watched.path(), media, data)) == data);
+            }
+            CHECK(QDir(watched.path()).entryList(QDir::Files | QDir::Hidden).size() == 100);
         }
         QSettings().clear();
     }

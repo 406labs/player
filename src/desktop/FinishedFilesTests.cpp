@@ -81,14 +81,17 @@ int main(int argc, char **argv) {
     CHECK(files() == 2);
     CHECK(!FinishedFiles::NewFile(dir.filePath("missing")).create());
     {
-        // However eager another program is.
+        // Even if another program tries to open every file before it has its name.
         QTemporaryDir watched;
         FileScanner scanner(watched.path());
-        for (int i = 0; i < 100; ++i) {
+        for (int i = 0; i < 20; ++i) {
             FinishedFiles::NewFile file(watched.path());
-            CHECK(file.create() && file.write("new") == 3 && file.place(watched.filePath(QString::number(i))) == Outcome::Done);
+            scanner.look();
+            const int before = scanner.tries;
+            CHECK(file.create() && file.write("new") == 3);
+            scanner.look();
+            CHECK(scanner.tries > before && file.place(watched.filePath(QString::number(i))) == Outcome::Done);
         }
-        CHECK(scanner.tries > 0);
     }
 
     // Windows drops a dot at the end of a name. Everyone else has to find the file all the same.

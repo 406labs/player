@@ -49,6 +49,7 @@ public:
                 if (!file->open(QFile::ReadOnly)) file.reset();
                 ++tries;
             }
+            ++rounds;
             QThread::yieldCurrentThread();
         }
     }) {}
@@ -56,10 +57,16 @@ public:
         done = true;
         thread.join();
     }
+    // Waits until it has tried to open every file that's there now.
+    void look() const {
+        // The round it's in may have begun before the newest file was there.
+        for (const int enough = rounds + 2; rounds < enough;) QThread::yieldCurrentThread();
+    }
     // How often it has tried to open one.
     std::atomic_int tries = 0;
 
 private:
+    std::atomic_int rounds = 0;
     std::atomic_bool done = false;
     std::thread thread;
 };
