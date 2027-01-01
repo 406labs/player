@@ -33,7 +33,7 @@
                     job()->start();
                     return until("the subtitles are on their way", [&] { return job()->progress() > 0 && QFile::exists(held) && item("generationStatus")->isVisible(); });
                 };
-                const auto finishes = [&] { return QFile::remove(held); };
+                const auto finishes = [&] { return removeShared(held); };
                 const auto card = [&] {
                     const auto *background = question->property("background").value<QQuickItem *>();
                     return background->mapRectToScene(QRectF(0, 0, background->width(), background->height()));
@@ -56,10 +56,7 @@
                     auto *face = QAccessible::queryAccessibleInterface(object);
                     return face ? face->text(text) : QString();
                 };
-                const auto percent = [&](int number) {
-                    QSaveFile file(held);
-                    return file.open(QFile::WriteOnly) && file.write(QByteArray::number(number)) > 0 && file.commit();
-                };
+                const auto percent = [&](int number) { return replaceShared(held, QByteArray::number(number)); };
                 const auto made = [&] {
                     int count = 0;
                     for (const auto &track : std::as_const(player.subtitleTracks)) count += track.toMap().contains("translationId");
@@ -153,7 +150,7 @@
                 keyPress(Qt::Key_Return);
                 if (!until("Stop goes to History without the subtitles", [&] { return !player.loaded && !leaving->asking() && !job()->busy() && !queue->active() && queue->items().isEmpty(); }))
                     return false;
-                QFile::remove(held);
+                if (!finishes()) return false;
 
                 // Nothing behind the question can be used, such as Skip Intro.
                 qobject_cast<Segments *>(context->contextProperty("segments").value<QObject *>())->assume(episode(3), {{{0, 10}, EpisodeAudio::Kind::Intro}});
@@ -170,7 +167,7 @@
                 if (!until("the question is there again", asked)) return false;
                 leaving->stop();
                 if (!until("the job has stopped", [&] { return !player.loaded && !job()->busy(); })) return false;
-                QFile::remove(held);
+                if (!finishes()) return false;
 
                 // The same file again isn't somewhere else.
                 if (!opens(1) || made() || !creates()) return false;

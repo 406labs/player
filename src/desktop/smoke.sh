@@ -11,6 +11,9 @@ esac
 tmp=$(mktemp -d)
 working=
 cleanup() {
+    status=$?
+    # A program that crashes says nothing itself.
+    if [ "$status" != 0 ]; then echo "FAIL the smoke suite stopped with exit code $status" >&2; fi
     if [ -n "$working" ]; then kill "$working" 2>/dev/null || true; fi
     rm -rf "$tmp"
     if [ -n "$app" ]; then sh "$here/macos/unregister-thumbnails.sh" "$app"; fi

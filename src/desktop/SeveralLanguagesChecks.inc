@@ -169,7 +169,7 @@
             if (!until("the job goes on in the background", [&] {
                 return player.mediaPath() == QFileInfo(video).canonicalFilePath() && !question->property("visible").toBool() && queue->active();
             })) return false;
-            if (!real && !QFile::remove(marker)) return false;
+            if (!real && !removeShared(marker)) return false;
             qunsetenv("PLAYER_TEST_WAIT");
             if (!until("it finishes every step there, and the percentage never goes back", [&] {
                 return !queue->active() && queue->outcome() == "1 video now has English subtitles." && !back && furthest >= .8;

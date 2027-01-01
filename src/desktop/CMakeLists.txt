@@ -246,6 +246,9 @@ if(BUILD_TESTING)
     add_executable(media-extraction-tests MediaExtractionTests.cpp)
     target_link_libraries(media-extraction-tests PRIVATE Qt6::Core media-process)
     add_test(NAME media-extraction COMMAND media-extraction-tests)
+    add_executable(smoke-helpers-tests SmokeHelpersTests.cpp)
+    target_link_libraries(smoke-helpers-tests PRIVATE Qt6::Core)
+    add_test(NAME smoke-helpers COMMAND smoke-helpers-tests)
     add_executable(ending-program-tests EndingProgramTests.cpp)
     target_link_libraries(ending-program-tests PRIVATE Qt6::Core media-process)
     if(WIN32)
@@ -345,7 +348,7 @@ add_executable(player-qt main.cpp AppIcon.cpp Playback.cpp Playback.h PictureTak
     Segments.cpp Segments.h
     TVmaze.cpp TVmaze.h OnlineSubtitles.cpp OnlineSubtitles.h SubtitleStore.cpp SubtitleStore.h Profile.cpp Profile.h
     SubdlClient.cpp SubdlClient.h SubdlData.cpp SubdlData.h
-    FinderTracking.cpp FinderTracking.h ProgressComments.cpp ProgressComments.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h
+    FinderTracking.cpp FinderTracking.h ProgressComments.cpp ProgressComments.h Preferences.cpp Preferences.h VideoSurface.cpp VideoSurface.h Smoke.cpp Smoke.h SmokeHelpers.h
     MediaTypes.h WindowsIntegration.cpp WindowsIntegration.h DefaultPlayer.cpp DefaultPlayer.h LinuxIntegration.cpp LinuxIntegration.h)
 target_link_libraries(player-qt PRIVATE player-updates local-transcription episode-text)
 add_dependencies(player-qt player-whisper translation-runtime)

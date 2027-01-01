@@ -321,7 +321,7 @@
                 return onlyCard()["available"].toBool() && still && still->isVisible()
                     && !QDir(HistoryStills::folder()).entryList(QDir::Files).isEmpty();
             })) return false;
-            if (!QDir().rename(drive, drives.path() + "/unplugged")) return false;
+            if (!until("the drive is unplugged", [&] { return QDir().rename(drive, drives.path() + "/unplugged"); })) return false;
             history.setVolumes(mountedAt({}));
             // History notices the drive leaving while it's on screen.
             if (!until("an unplugged drive's card asks for it by name and keeps its progress and still", [&] {
@@ -359,7 +359,7 @@
                 }
             }
             // The drive returns at another mount point. History notices without a refresh.
-            if (!QDir().rename(drives.path() + "/unplugged", again)) return false;
+            if (!until("the drive is plugged in again", [&] { return QDir().rename(drives.path() + "/unplugged", again); })) return false;
             history.setVolumes(mountedAt(again));
             const auto moved = again + "/Show/Season 3/Show S03E07.mkv";
             // On Windows the thumbnail decoder can hold the episode open during the rename below.
@@ -436,7 +436,7 @@
             }
             // The folder moves on the drive. Locating it keeps what was watched.
             const auto renamed = again + "/Show/S3";
-            if (!QDir().rename(again + "/Show/Season 3", renamed)) return false;
+            if (!until("the folder moves", [&] { return QDir().rename(again + "/Show/Season 3", renamed); })) return false;
             history.refresh();
             if (!until("a moved folder offers the same Locate Folder button as an unplugged drive", [&] {
                 auto *locate = cardChild("locateFolder");
