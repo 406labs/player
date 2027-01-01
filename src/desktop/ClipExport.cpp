@@ -460,18 +460,15 @@ void ClipExport::finish(const QString &problem, ClipFolder made) {
                                       : timing.retimeSrt(source, job.range.start, job.range.end);
                 if (!job.copySrt && !job.styled) srt = ClipFormat::withoutFonts(srt);
                 // A one-click export keeps its media when no line falls in its range.
-                if (srt.isEmpty() && quick) {
-                    if (!input.remove()) error = tr("Could not save the clip’s subtitles.");
-                    job.subtitle.clear();
-                } else if (srt.isEmpty()) error = tr("No subtitles in this selection. Choose a different range or No subtitles.");
-                else if (!input.remove() || !text.open(QFile::WriteOnly | QFile::NewOnly) ||
-                         text.write(srt) != srt.size() || !text.flush())
+                if (srt.isEmpty() && quick) job.subtitle.clear();
+                else if (srt.isEmpty()) error = tr("No subtitles in this selection. Choose a different range or No subtitles.");
+                else if (!text.open(QFile::WriteOnly | QFile::NewOnly) || text.write(srt) != srt.size() || !text.flush())
                     error = tr("Could not save the clip’s subtitles.");
             }
         }
         // It can have been cancelled meanwhile.
         if (error.isEmpty() && wanted) {
-            saved.output = job.publish(*folder);
+            saved.output = job.publish(*folder, [&wanted] { return bool(wanted); });
             if (saved.output.isEmpty()) error = tr("Could not save all exported files. Check the folder and available disk space.");
         }
         folder.reset();

@@ -1,14 +1,15 @@
 #include "LocalTranscription.h"
+#include "FinishedFiles.h"
 #include "JobFolder.h"
 #include "MediaExtraction.h"
 #include "TranscriptionLanguage.h"
 #include "TranscriptionCues.h"
 #include "WhisperProcess.h"
 #include <QJsonArray>
-#include <QSaveFile>
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QStorageInfo>
+#include <QUuid>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -387,10 +388,15 @@ void LocalTranscription::finish(const QString &language, const QStringList &othe
     for (const auto &other : others) if (result.languages().mid(1).contains(other)) result.others << other;
     result.id = job->recipe(result.languages());
     result.sha = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
-    const auto path = QDir(cache).filePath(result.id + ".srt");
-    QSaveFile output(path);
-    if (QFileInfo(path).isSymLink() || !QDir().mkpath(cache) || !output.open(QFile::WriteOnly) ||
-        output.write(bytes) != bytes.size() || !output.commit()) {
+    auto path = QDir(cache).filePath(result.id + ".srt");
+    const auto save = [&] { return FinishedFiles::replace(path, bytes) == FinishedFiles::Outcome::Done; };
+    bool saved = !QFileInfo(path).isSymLink() && QDir().mkpath(cache) && save();
+    if (!saved) {
+        // On Windows an earlier result that is open in another program keeps its name.
+        path = QDir(cache).filePath(result.id + '-' + QUuid::createUuid().toString(QUuid::Id128) + ".srt");
+        saved = save();
+    }
+    if (!saved) {
         stop(tr("Couldn’t cache subtitles. Check the disk and source, then try again."));
         return;
     }

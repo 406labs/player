@@ -1,9 +1,9 @@
 #pragma once
+#include "FinishedFiles.h"
 #include "JobFolder.h"
 #include "ModelCatalog.h"
 #include <QCryptographicHash>
 #include <QNetworkAccessManager>
-#include <QTemporaryFile>
 #include <QVariant>
 #include <memory>
 
@@ -90,7 +90,7 @@ private:
     QNetworkReply *reply = nullptr;
     WhisperProcess *probe = nullptr;
     std::unique_ptr<JobFolder> staging;
-    std::unique_ptr<QTemporaryFile> part;
+    std::unique_ptr<FinishedFiles::NewFile> part;
     QCryptographicHash hash{QCryptographicHash::Sha256};
     QString key(const QString &id) const;
     QString managedPath(const Model &model) const;

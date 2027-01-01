@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QStringList>
 #include <QTemporaryDir>
+#include <functional>
 
 struct ClipRange {
     double duration = 0, start = 0, end = 0;
@@ -61,6 +62,7 @@ struct ClipFormat {
     static bool answeredEncoderCheck(const QByteArray &output);
     // The FFmpeg runs that make the clip, in order. The sound comes first.
     QList<QStringList> exports(const QDir &stage) const;
-    // Publish the whole directory only after all output files have been verified.
-    QString publish(QTemporaryDir &stage) const;
+    // Publish the whole directory only after all output files have been verified. This can wait for other programs, for
+    // as long as the clip is wanted. If they keep the folder, it publishes a copy.
+    QString publish(QTemporaryDir &stage, const std::function<bool()> &wanted = {}, bool copied = false) const;
 };

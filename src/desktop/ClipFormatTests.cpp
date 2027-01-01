@@ -1,4 +1,6 @@
 #include "ClipFormat.h"
+#include "FinishedFiles.h"
+#include "OtherPrograms.h"
 #include <QCoreApplication>
 #include <QFile>
 #include <QProcess>
@@ -309,10 +311,54 @@ void checkContainers() {
         }
     }
 }
+
+// Saves finished clips while another program has one of their files open.
+void checkHeldFiles() {
+    const auto check = [](bool ok, const char *label) { if (!ok) qFatal("Clip held open check failed: %s", label); };
+    QTemporaryDir dir;
+    ClipFormat clip;
+    clip.name = "Clip";
+    clip.videoStream = 0;
+    clip.subtitle = "subtitles";
+    const auto save = [&](const char *held, int duration, const std::function<bool()> &wanted = {}) {
+        QTemporaryDir stage(dir.filePath(".stage-XXXXXX"));
+        for (const QString file : {"Clip.mp4", "Clip.srt", ".sound.m4a", ".subtitle-source.srt"}) {
+            QFile made(stage.filePath(file));
+            check(made.open(QFile::WriteOnly) && made.write("sample") == 6, "stage a file");
+        }
+        OpenElsewhere other(stage.filePath(held), duration);
+        check(bool(other), "another program opens it");
+        return clip.publish(stage, wanted);
+    };
+    // The clips are complete, and nothing else is there.
+    const auto saved = [&](int count) {
+        const auto everything = QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot;
+        const auto folders = QDir(dir.path()).entryList(everything);
+        for (const auto &folder : folders) {
+            const QDir made(dir.filePath(folder));
+            if (made.entryList(everything, QDir::Name) != QStringList({"Clip.mp4", "Clip.srt"}) ||
+                QFileInfo(made.filePath("Clip.mp4")).size() != 6 || QFileInfo(made.filePath("Clip.srt")).size() != 6) return false;
+        }
+        return folders.size() == count;
+    };
+    check(save("Clip.mp4", 300) == dir.filePath("Clip") && saved(1), "a clip gets its name once it's free");
+    check(save(".sound.m4a", 300) == dir.filePath("Clip (2)") && saved(2), "the sound it was made from goes once it's free");
+    // Nobody finds a clip they cancelled, or a part of one.
+    int asked = 0;
+    check(!openFilesAreHeld || (save("Clip.mp4", -1, [&] { return ++asked < 3; }).isEmpty() && asked == 3 && saved(2)),
+          "a clip is cancelled while it waits");
+    FinishedFiles::patience = 100;
+    const auto copying = [&] { return !QDir(dir.path()).entryList({".player-clip-*"}, QDir::Dirs | QDir::Hidden).isEmpty(); };
+    check(!openFilesAreHeld || (save("Clip.mp4", -1, [&] { return !copying(); }).isEmpty() && saved(2)), "a clip is cancelled while it's copied");
+    // A program that doesn't let go keeps its file, and the clip is a copy.
+    check(save("Clip.mp4", -1) == dir.filePath("Clip (3)") && saved(3), "a clip that stays open is copied");
+    check(save(".subtitle-source.srt", -1) == dir.filePath("Clip (4)") && saved(4), "the subtitles it was made from stay open");
+}
 }
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
+    checkHeldFiles();
     const auto check = [](bool ok, const char *label) { if (!ok) qFatal("Clip format check failed: %s", label); };
     ClipRange range{10, 2, 4};
     range.adjust(false, 3.96, .1);

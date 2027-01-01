@@ -1,4 +1,6 @@
 #include "ClipFormat.h"
+#include "FinishedFiles.h"
+#include "JobFolder.h"
 #include <QRegularExpression>
 #include <cmath>
 
@@ -183,20 +185,36 @@ QList<QStringList> ClipFormat::exports(const QDir &stage) const {
     return runs << args;
 }
 
-QString ClipFormat::publish(QTemporaryDir &stage) const {
+QString ClipFormat::publish(QTemporaryDir &stage, const std::function<bool()> &wanted, bool copied) const {
+    using FinishedFiles::Outcome;
     if (!stage.isValid()) return {};
-    for (const QString &file : outputs())
-        if (QFileInfo(stage.filePath(file)).size() <= 0) return {};
-    if (QFile::exists(stage.filePath(joinedSound)) && !QFile::remove(stage.filePath(joinedSound))) return {};
+    const QDir made(stage.path());
+    const auto files = outputs();
+    for (const QString &file : files)
+        if (QFileInfo(made.filePath(file)).size() <= 0) return {};
+    // What the clip was made from doesn't belong in it. Those files are hidden, and a clip's own never are.
+    const auto sources = made.entryList({".*"}, QDir::Files | QDir::Hidden | QDir::System);
     QDir parent = QFileInfo(stage.path()).dir();
     for (int i = 1; i <= 10000; ++i) {
         const QString path = parent.filePath(i == 1 ? name : name + QString(" (%1)").arg(i));
         if (QFileInfo::exists(path)) continue;
-        if (parent.rename(stage.path(), path)) {
+        const auto outcome = FinishedFiles::persist([&] {
+            for (const QString &file : sources)
+                if (const auto gone = FinishedFiles::remove(made.filePath(file)); gone != Outcome::Done) return gone;
+            return FinishedFiles::renameFolder(stage.path(), path);
+        }, wanted);
+        if (outcome == Outcome::Done) {
             stage.setAutoRemove(false);
             return path;
         }
-        if (!QFileInfo::exists(path)) break;
+        if (outcome == Outcome::Taken) continue;
+        if (outcome == Outcome::Failed || copied) return {};
+        // A program that has a file open for longer usually still lets others read it. The copy gets its name only once
+        // it's complete.
+        JobFolder copy(parent.filePath(".player-clip-XXXXXX"));
+        for (const QString &file : files)
+            if (!QFile::copy(made.filePath(file), copy.filePath(file)) || (wanted && !wanted())) return {};
+        return publish(copy, wanted, true);
     }
     return {};
 }
