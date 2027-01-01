@@ -1,3 +1,4 @@
+#include "OtherPrograms.h"
 #include "PlaybackStore.h"
 #include "Volumes.h"
 
@@ -81,6 +82,16 @@ int main(int argc, char **argv) {
         CHECK(playing.generatedSubtitles().value(track.id).path == track.path && playing.externalSubtitles == QStringList{track.path});
         playing.useCache(track);
         CHECK(playing.generatedSubtitles().value(track.id).path == srt && playing.externalSubtitles == QStringList{srt});
+        {
+            // Copies get their names although another program opens every new file.
+            QTemporaryDir watched;
+            FileScanner scanner(watched.path());
+            for (int i = 0; i < 100; ++i) {
+                scanner.look();
+                CHECK(track.read(track.writeCopy(watched.path(), media, data)) == data);
+            }
+            CHECK(QDir(watched.path()).entryList(QDir::Files | QDir::Hidden).size() == 100);
+        }
         QSettings().clear();
     }
     CHECK(!PlaybackStore::canRoundTrip("{"));

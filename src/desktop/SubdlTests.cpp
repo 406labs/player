@@ -1,3 +1,4 @@
+#include "OtherPrograms.h"
 #include "SubdlClient.h"
 
 #include <QCoreApplication>
@@ -182,6 +183,11 @@ bool files() {
     CHECK(Subdl::saveCache(cache, "abc", {srt, "exe"}).isEmpty());
     // A damaged cached copy is downloaded again.
     CHECK(write(QDir(cache).filePath("subdl-abc.srt"), "damaged") && !Subdl::readCache(cache, "abc", &path));
+    {
+        // Another program has it open for a moment.
+        OpenElsewhere other(QDir(cache).filePath("subdl-abc.srt"), 300);
+        CHECK(other && !Subdl::saveCache(cache, "abc", subtitle).isEmpty() && Subdl::readCache(cache, "abc", &path)->data == srt);
+    }
     // A download from OpenSubtitles stays untouched and never answers for SubDL.
     const auto old = QDir(cache).filePath("opensubtitles-42.srt");
     CHECK(write(old, srt) && !Subdl::readCache(cache, "42", &path) && QFile::exists(old));

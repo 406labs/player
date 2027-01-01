@@ -6,6 +6,8 @@ Player keeps its settings, history, data and caches under `406labs/Player`. The 
 
 Creating or translating subtitles, exporting a clip and downloading an update or a model each use a temporary folder, named `player-…` or `.player-…`. Player deletes it when the job ends. If Player crashes, the next start deletes it. To find it, Player notes each folder in `Jobs`, beside its own data folder, and never searches your disk. A folder stays if another copy of Player is using it, if an installer has taken it over, or if it has no note, as with version 1.11.0 and earlier.
 
+On Windows, a file can’t be renamed or replaced while another program has it open, as a virus scanner often does with a new one. Models and copies of subtitles can’t be opened by other programs until they have their final name. For a finished clip, and for a file that gets replaced, Player tries again for up to 10 seconds. If a clip is still open then, Player saves a copy of it. `FinishedFiles` does this for all of them.
+
 ## Installing on Windows
 
 Each Windows release has an MSI (`Player-X.Y.Z-Windows-<arch>.msi`) and a portable ZIP.

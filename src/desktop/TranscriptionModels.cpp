@@ -438,8 +438,8 @@ void TranscriptionModels::nextDownload() {
     }
     // In the model folder, so that a finished download only has to be renamed.
     staging = std::make_unique<JobFolder>(QDir(directory).filePath(".player-model-XXXXXX"));
-    part = std::make_unique<QTemporaryFile>(staging->filePath("XXXXXX"));
-    if (!staging->isValid() || !part->open()) { stop(tr("Couldn’t write to the model folder.")); return; }
+    part = std::make_unique<FinishedFiles::NewFile>(staging->path());
+    if (!staging->isValid() || !part->create()) { stop(tr("Couldn’t write to the model folder.")); return; }
     message = tr("Downloading %1…").arg(model.name);
     failure.clear();
     directions.clear();
@@ -472,12 +472,10 @@ void TranscriptionModels::nextDownload() {
             return;
         }
         const QString path = managedPath(m);
-        part->close();
-        if (!part->rename(path)) {
+        if (part->place(path) != FinishedFiles::Outcome::Done) {
             stop(tr("Couldn’t install this model. Check the model folder or link the existing file."));
             return;
         }
-        part->setAutoRemove(false);
         part.reset();
         staging.reset();
         remember(active, {path, m.sha, stampFor(path)}, false);

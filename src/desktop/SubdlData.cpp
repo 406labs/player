@@ -1,11 +1,11 @@
 #include "SubdlData.h"
+#include "FinishedFiles.h"
 
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QSet>
 #include <QStringDecoder>
 #include <QUrlQuery>
@@ -322,9 +322,8 @@ QString saveCache(const QString &folder, const QString &id, const Subtitle &subt
     if (!safeId(id, LongestRow) || !suffixes().contains(subtitle.suffix) || !QDir().mkpath(folder)) return {};
     const auto path = QDir(folder).filePath(cacheName(id) + "." + subtitle.suffix);
     if (QFileInfo(path).isSymLink()) return {};
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(subtitle.data) != subtitle.data.size() || !file.commit()) return {};
-    return path;
+    const auto saved = FinishedFiles::persist([&] { return FinishedFiles::replace(path, subtitle.data); });
+    return saved == FinishedFiles::Outcome::Done ? path : QString();
 }
 
 QString saveBeside(const QString &media, const QString &language, const QString &id, const Subtitle &subtitle) {
