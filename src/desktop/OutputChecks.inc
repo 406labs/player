@@ -307,21 +307,31 @@
             if (!stopped("playback stops before a refused seek")) return false;
             const char *stop[] = {"stop", nullptr};
             mpv_command_async(player.handle(), 0, stop);
-            for (int idle = 0, tries = 0; !idle && tries < 200; ++tries) {
+            // mpv calls itself idle before it has closed the file, and sets its pause back to an earlier one when it has.
+            QElapsedTimer closing;
+            closing.start();
+            while (!text(player.handle(), "path").isEmpty()) {
+                if (closing.elapsed() > 10000) {
+                    qCritical("FAIL mpv closes the file before a refused seek");
+                    return false;
+                }
                 QThread::msleep(10);
-                mpv_get_property(player.handle(), "idle-active", MPV_FORMAT_FLAG, &idle);
             }
+            const auto closed = closing.elapsed();
             player.seek(6);
             player.togglePause();
             QElapsedTimer refused;
             refused.start();
-            while (refused.elapsed() < 800 && (player.error.isEmpty() || enginePaused())) {
+            for (bool goesOn = false; !goesOn;) {
                 processSmokeEvents();
-                QThread::msleep(5);
-            }
-            if (player.error.isEmpty() || player.paused || enginePaused()) {
-                qCritical("FAIL a refused seek doesn't hold playback back");
-                return false;
+                const bool held = enginePaused();
+                goesOn = !player.error.isEmpty() && !player.paused && !held;
+                if (!goesOn && refused.elapsed() >= 800) {
+                    qCritical() << "FAIL a refused seek doesn't hold playback back. Error:" << player.error << "Player paused:" << player.paused
+                                << "mpv paused:" << held << "ms:" << refused.elapsed() << "ms to close the file:" << closed;
+                    return false;
+                }
+                if (!goesOn) QThread::msleep(5);
             }
             // Opening a file clears the error. Playing it at a saved time is a seek and a start as well.
             if (!play("Order.mkv", 5)) return false;
