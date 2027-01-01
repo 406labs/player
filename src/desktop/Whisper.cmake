@@ -21,6 +21,12 @@ if(PLAYER_GGML_VARIANTS)
 else()
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ggml-variants.txt" "OFF\n")
 endif()
+# With OpenMP, the engines' threads can sleep while they wait for each other. Without it they never
+# do, and a job almost stops while another program is busy. ggml would only warn and build without
+# it, so this stops the build. On Macs the GPU does the work, and Apple's compiler has no OpenMP.
+if(NOT APPLE)
+    find_package(OpenMP REQUIRED COMPONENTS C CXX)
+endif()
 function(player_whisper)
     set(CMAKE_AUTOMOC OFF)
     set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
@@ -28,7 +34,11 @@ function(player_whisper)
     set(WHISPER_BUILD_IS_DEV OFF)
     set(WHISPER_ALL_WARNINGS OFF)
     set(GGML_NATIVE OFF)
-    set(GGML_OPENMP OFF)
+    if(APPLE)
+        set(GGML_OPENMP OFF)
+    else()
+        set(GGML_OPENMP ON)
+    endif()
     set(GGML_CCACHE OFF)
     if(PLAYER_GGML_VARIANTS)
         # The variants are loadable libraries, which need ggml itself to be shared too.
@@ -88,13 +98,19 @@ function(player_whisper)
     # Bundle the engine notice and credit the separately downloaded models
     # under the same MIT terms. No weights belong in an installation.
     file(READ "${whispercpp_SOURCE_DIR}/LICENSE" whisper_license)
+    # Linux packages use the system's OpenMP library, or bring its own notice along.
+    set(openmp_license "")
+    if(WIN32)
+        file(READ openmp-LICENSE.txt openmp_license)
+        string(PREPEND openmp_license "\n")
+    endif()
     file(CONFIGURE OUTPUT whisper-LICENSE.txt CONTENT [=[whisper.cpp and ggml — https://github.com/ggml-org/whisper.cpp
 Optional Whisper weights — https://github.com/openai/whisper/blob/main/LICENSE
 Copyright (c) 2022 OpenAI
 Optional Silero VAD weights — https://github.com/snakers4/silero-vad/blob/master/LICENSE
 Copyright (c) 2020-present Silero Team
 
-@whisper_license@]=] @ONLY)
+@whisper_license@@openmp_license@]=] @ONLY)
 endfunction()
 player_whisper()
 

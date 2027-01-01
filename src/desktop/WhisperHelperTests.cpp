@@ -42,6 +42,10 @@ int main(int argc, char **argv) {
     static const QRegularExpression named(R"(^Player Whisper .+ \(CPU: ([A-Z0-9_ ]+)(; GPU: .+)?\)$)");
     const auto [code, printed, problem] = version(helper);
     CHECK(code == 0 && named.match(printed).hasMatch());
+#ifndef Q_OS_MACOS
+    // Without OpenMP, a job almost stops while another program is busy.
+    CHECK(named.match(printed).captured(1).split(' ').contains("OPENMP"));
+#endif
 
     // The choice checks what the system saves, not just what the processor reports.
     using namespace CpuFeatures;

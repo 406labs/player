@@ -95,10 +95,11 @@ if [[ -d $dir/whisper-gpu ]]; then
     done
     test -f "$dir/vulkan-1.dll" || { echo "vulkan-1.dll isn't beside Player" >&2; exit 1; }
 fi
+test -f "$dir/libomp.dll" || { echo "libomp.dll isn't beside Player" >&2; exit 1; }
 for helper in player-whisper player-translate; do
     version=$(PATH="/c/Windows/System32:/c/Windows" "$dir/$helper.exe" --version 2>&1)
     echo "$version"
-    grep -qF "(CPU: " <<<"$version"
+    grep -q "(CPU: .*OPENMP" <<<"$version"
     # The GPU code may find no device, but it must load.
     if grep -E 'failed to load .*-gpu' <<<"$version"; then exit 1; fi
 done

@@ -37,6 +37,7 @@ case "$platform" in
         for package in libsecret-tools gst-video-thumbnailer gst-audio-thumbnailer python3-nautilus; do
             grep -Eq "(^|, *)$package([ ,]|$)" <<<"$recommends"
         done
+        grep -Eq '(^|, *)libgomp1([ ,]|$)' <<<"$depends" || { echo "The package doesn't ask for OpenMP's library" >&2; exit 1; }
         if grep -Eq '(^|, *)libsecret-tools([ ,]|$)' <<<"$depends"; then
             echo "libsecret-tools must remain optional for in-app updates" >&2
             exit 1
@@ -48,8 +49,8 @@ case "$platform" in
             done
         fi
         dpkg-deb -x "$out"/*.deb "$out/extracted"
-        "$out/extracted/usr/bin/player-whisper" --version | grep -F "(CPU: "
-        "$out/extracted/usr/bin/player-translate" --version | grep -F "(CPU: "
+        "$out/extracted/usr/bin/player-whisper" --version | grep "(CPU: .*OPENMP"
+        "$out/extracted/usr/bin/player-translate" --version | grep "(CPU: .*OPENMP"
         grep -Fq llama.cpp "$out/extracted/usr/share/doc/player/copyright"
         grep -Fq whisper.cpp "$out/extracted/usr/share/doc/player/copyright"
         test_command=(xvfb-run -a bash "$here/smoke.sh" "$out/extracted/usr/bin/player")

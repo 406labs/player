@@ -3,6 +3,9 @@
 #include "ProcessPriority.h"
 #include "WhisperProtocol.h"
 #include <QElapsedTimer>
+#ifndef Q_OS_MACOS
+#include <QProcessEnvironment>
+#endif
 #include <QTimer>
 
 // A fresh pipe and parser per invocation. A final event is provisional until
@@ -10,8 +13,36 @@
 class WhisperProcess final : public MediaProcess {
     Q_OBJECT
 public:
+#ifndef Q_OS_MACOS
+    // How long a waiting thread of an engine stays awake before it sleeps: the same everywhere, roughly 10 to 40 µs.
+    // Shorter is slower on an idle computer, longer is slower while other programs are busy.
+#ifdef Q_OS_WIN
+    static constexpr auto openMpWait = "20us";
+#elif defined(Q_PROCESSOR_X86)
+    // GCC's OpenMP counts rounds instead of time. On x86 every round has a pause, elsewhere it has none.
+    static constexpr auto openMpWait = "1000";
+#else
+    static constexpr auto openMpWait = "30000";
+#endif
+#endif
     explicit WhisperProcess(QObject *parent) : MediaProcess(parent) {
         setStandardErrorFile(MediaProcess::nullDevice());
+#ifndef Q_OS_MACOS
+        // After every step, the engines' threads wait for each other. A waiting thread first keeps its
+        // processor busy and only then goes to sleep. While another program is busy, that takes the time
+        // the last thread needs, and the job almost stops. With these settings it sleeps much sooner, but not
+        // at once, which would be slower on an idle computer.
+        // OpenMP reads them when the helper starts, so Player sets them, and only for the helper.
+        auto environment = QProcessEnvironment::systemEnvironment();
+#ifdef Q_OS_WIN
+        environment.insert("KMP_BLOCKTIME", openMpWait);
+        // Or it offers its processor to other programs a thousand times first, and waits for each of them.
+        environment.insert("KMP_USE_YIELD", "0");
+#else
+        environment.insert("GOMP_SPINCOUNT", openMpWait);
+#endif
+        setProcessEnvironment(environment);
+#endif
         connect(this, &MediaProcess::readyReadStandardOutput, this, &WhisperProcess::drain);
         connect(this, &MediaProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) emit complete("missing");
