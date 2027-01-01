@@ -18,11 +18,12 @@ public:
 #ifndef Q_OS_MACOS
         // After every step, the engines' threads wait for each other. A waiting thread first keeps its
         // processor busy and only then goes to sleep. While another program is busy, that takes the time
-        // the last thread needs, and the job almost stops. With these settings it sleeps almost at once.
+        // the last thread needs, and the job almost stops. With these settings it sleeps much sooner, but not
+        // at once, which would be slower on an idle computer.
         // OpenMP reads them when the helper starts, so Player sets them, and only for the helper.
         auto environment = QProcessEnvironment::systemEnvironment();
 #ifdef Q_OS_WIN
-        environment.insert("KMP_BLOCKTIME", "1us");
+        environment.insert("KMP_BLOCKTIME", "200us");
         // Or it offers its processor to other programs a thousand times first, and waits for each of them.
         environment.insert("KMP_USE_YIELD", "0");
 #else

@@ -53,7 +53,7 @@ int main(int argc, char **argv) {
         return false;
     };
 #ifdef Q_OS_WIN
-    CHECK(has("KMP_BLOCKTIME='1us") && has("KMP_USE_YIELD='0'"));
+    CHECK(has("KMP_BLOCKTIME='200us") && has("KMP_USE_YIELD='0'"));
 #else
     CHECK(has("GOMP_SPINCOUNT = '1000'"));
 #endif
