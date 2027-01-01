@@ -4,6 +4,22 @@ Player shows these notes in **Settings → Updates → What’s New** and **Help
 
 Give each version a `## X.Y.Z (YYYY-MM-DD)` heading, newest first, with the planned release date. Inside it, write a short single-level `-` list with the biggest changes first. Start each item with a bold name of a few words, then say in a sentence or two what people notice. Keep steps they must take, such as a new key or a moved profile. End with how many other fixes there are, if any, and a **See every change** link that compares the two tags. The app shows bold, code, links, paragraphs and `###` headings. Leave downloads and install steps to the GitHub release. Player also reads that page to preview an available update, skipping sections whose heading starts with Install, Upgrading or Download.
 
+## 1.14.0-beta.3 (2027-01-01)
+
+This beta is mainly for trying subtitles on the graphics card on real Windows and Linux PCs. [Tell us how it went](https://github.com/406labs/player/issues), with your graphics card and system.
+
+- **Subtitles on the graphics card.** On Windows and Linux PCs with an Intel or AMD processor, Player now uses the graphics card to create and translate subtitles. On one Linux PC with Intel graphics, 5 minutes of a film took 43 seconds instead of 320. The first time can take longer. If the graphics card can't do it, Player uses the processor.
+- **Videos open faster without a graphics card.** In virtual machines, in some remote sessions and on computers without a graphics driver, a video often opens about half a second sooner.
+- **Finished work no longer gets lost on Windows.** In rare cases, a video in the subtitle queue couldn't be read or "Preparing audio…" never ended, although the work was already done.
+- **Loops and jumps at the end of a file.** Play always goes back to a loop's start when only its start is set, and jumping back just as a file ends no longer leaves it paused.
+- **Jumps and track changes.** Changing the sound or subtitles right before or after a jump no longer shows a picture from another place for a moment.
+- **Subtitles next to open panels.** When you open the sync panel, the clip editor or Episodes, text subtitles shrink only as much as the picture does.
+- **Play/Pause key.** If you press it to continue your last video while History is still reading its folder, the video starts as soon as the folder has been read.
+
+**Known problem:** on the graphics card, the same subtitle line can repeat many times in scenes without dialogue. Turning on **Extra pass for missed dialogue** under **Settings → Subtitles → Offline models** should remove most of these lines. [More about it](https://github.com/406labs/player/issues/550)
+
+**Plus 1 other fix.** [See every change](https://github.com/406labs/player/compare/v1.14.0-beta.2...v1.14.0-beta.3)
+
 ## 1.14.0-beta.2 (2026-12-31)
 
 The faster subtitles from beta.1 still need a try on real Windows and Linux PCs. New since beta.1:
