@@ -669,14 +669,15 @@ QString PlaybackStore::trackKey(bool audio, int id, int ffIndex, const QString &
     return "embedded:" + QString::number(ffIndex < 0 ? id : ffIndex) + ":" + codec + ":" + parts.join(QStringLiteral(" \u00b7 "));
 }
 
-QString PlaybackStore::identity(const QString &file) { return digest(identities(file).first()); }
+QString PlaybackStore::identity(const QString &file) { return digest(identities(behindLink(file)).first()); }
 
 PlaybackRecord PlaybackStore::load(const QString &file) const {
     PlaybackRecord record;
     if (file.isEmpty()) return record;
     QSettings settings;
     record.loadedPath = file;
-    const auto ids = identities(file);
+    const auto path = behindLink(file);
+    const auto ids = identities(path);
     record.storageKey = "playback/" + digest(ids.first());
     auto data = decode(settings.value(record.storageKey).toByteArray());
     for (qsizetype i = 1; data.isEmpty() && i < ids.size(); ++i) {
@@ -684,10 +685,10 @@ PlaybackRecord PlaybackStore::load(const QString &file) const {
         data = decode(settings.value(earlier).toByteArray());
         if (!data.isEmpty()) record.earlierKey = earlier;
     }
-    if (data.isEmpty()) data = imported(file, settings);
+    if (data.isEmpty()) data = imported(path, settings);
     if (data.isEmpty()) {
         // Earlier versions only saved a position. Duration is unknown until playback.
-        record.legacyResume = settings.value("resume/" + digest(file)).toDouble();
+        record.legacyResume = settings.value("resume/" + digest(path)).toDouble();
         return record;
     }
     populate(record, data);
@@ -747,7 +748,7 @@ bool PlaybackStore::save(const QString &file, const PlaybackRecord &record) cons
     QSettings settings;
     // A rename or replacement during playback must not redirect the next periodic save.
     const bool loaded = file == record.loadedPath;
-    const auto key = loaded ? record.storageKey : "playback/" + digest(identities(file).first());
+    const auto key = loaded ? record.storageKey : "playback/" + identity(file);
     settings.setValue(key, encode(record));
     if (loaded && !record.earlierKey.isEmpty()) settings.remove(record.earlierKey);
     settings.sync();

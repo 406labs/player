@@ -553,6 +553,10 @@ int runSmoke(QOpenGLContext &gl, QOffscreenSurface &surface, QQuickRenderControl
 #include "DriveWorkChecks.inc"
             return true;
         }
+        if (qEnvironmentVariableIsSet("PLAYER_QT_LINKS_TEST")) {
+#include "LinkChecks.inc"
+            return true;
+        }
         if (qEnvironmentVariableIsSet("PLAYER_QT_FIRST_PICTURE_TEST")) {
 #include "FirstPictureChecks.inc"
             return true;

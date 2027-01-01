@@ -653,7 +653,7 @@ int Playback::externalTrack(const QString &path) const {
     return -1;
 }
 
-bool Playback::isOpen(const QString &video) const { return !file.isEmpty() && samePath(file, video); }
+bool Playback::isOpen(const QString &video) const { return !file.isEmpty() && (samePath(file, video) || samePath(media.listed, video)); }
 
 void Playback::attachGenerated(const GeneratedSubtitle &track, bool select, const GeneratedSubtitle::Attached &done) {
     attachGenerated(track, record.generatedSubtitles().value(track.id), select, done);
@@ -893,18 +893,19 @@ void Playback::readTracks(const mpv_node &tracks) {
 void Playback::attachTVmaze(TVmaze &service) {
     ordering = &service;
     connect(&service, &TVmaze::settingsChanged, this, [this] {
-        if (loaded) ordering->prepareOrder(file);
+        if (loaded) ordering->prepareOrder(media.listed);
         updateOrder();
     });
     connect(&service, &TVmaze::changed, this, &Playback::updateOrder);
-    connect(this, &Playback::mediaReady, this, [this] { ordering->prepareOrder(file); });
+    connect(this, &Playback::mediaReady, this, [this] { ordering->prepareOrder(media.listed); });
 }
 
 void Playback::updateOrder() {
     auto adjacent = [this](int direction) {
         if (episode < 0) return -1;
-        const int result = ordering ? ordering->adjacent(file, episodes, direction) : episode + direction;
-        return result >= 0 && result < episodes.size() && result != episode ? result : -1;
+        const int result = ordering ? ordering->adjacent(media.listed, once, direction) : int(once.indexOf(episodes.at(episode))) + direction;
+        const int index = result >= 0 && result < once.size() ? int(episodes.indexOf(once.at(result))) : -1;
+        return index != episode ? index : -1;
     };
     int before = adjacent(-1), after = adjacent(1);
     if (before != previousIndex || after != nextIndex) {
@@ -917,14 +918,19 @@ void Playback::updateOrder() {
 }
 
 void Playback::scanFolder(int direction) {
-    const QFileInfo current(file);
+    const QFileInfo current(media.listed);
     stepping = direction != 0;
+    struct Found { QStringList files, once; };
     scanning.askLater([current] {
-        auto files = History::folderFiles(current.dir());
-        if (!files.contains(current.fileName())) files.prepend(current.fileName());
-        return files;
-    }, [this, current, direction](const QStringList &files) {
-        episodes = files;
+        Found found;
+        QHash<QString, QString> links;
+        found.files = History::folderFiles(current.dir(), &links);
+        if (!found.files.contains(current.fileName())) found.files.prepend(current.fileName());
+        found.once = History::once(current.dir(), found.files, links, current.fileName());
+        return found;
+    }, [this, current, direction](const Found &found) {
+        episodes = found.files;
+        once = found.once;
         episode = episodes.indexOf(current.fileName());
         updateOrder();
         emit folderChanged();
@@ -953,14 +959,14 @@ void Playback::scanFolder(int direction) {
 }
 int Playback::autoplayFollowing(QString *path) const {
     // Manual navigation spans the folder. Autoplay follows the same media groups as History.
-    const QFileInfo current(file);
-    const auto candidates = history.playbackFiles(current, episodes, !hasVideo);
-    const int following = hasVideo && ordering ? ordering->adjacent(file, candidates, 1)
+    const QFileInfo current(media.listed);
+    const auto candidates = history.playbackFiles(current, once, !hasVideo);
+    const int following = hasVideo && ordering ? ordering->adjacent(media.listed, candidates, 1)
                                                : candidates.indexOf(current.fileName()) + 1;
     if (following < 0 || following >= candidates.size()) return 0;
     if (path) *path = current.dir().filePath(candidates.at(following));
     // Episode order can differ from name order.
-    return hasVideo && ordering ? qMax(1, ordering->later(file, candidates)) : int(candidates.size()) - following;
+    return hasVideo && ordering ? qMax(1, ordering->later(media.listed, candidates)) : int(candidates.size()) - following;
 }
 void Playback::updateFollowing() {
     if (loaded && episode >= 0) sleep.setFollowing(autoplayFollowing(nullptr));
@@ -977,7 +983,7 @@ void Playback::updateUpcoming() {
         // Next follows the whole folder, and a song after the video isn't worth reading.
         else if (nextIndex >= 0 && nextIndex < episodes.size() &&
                  !audioSuffixes().contains(QFileInfo(episodes.at(nextIndex)).suffix().toLower()))
-            path = QFileInfo(file).dir().filePath(episodes.at(nextIndex));
+            path = QFileInfo(media.listed).dir().filePath(episodes.at(nextIndex));
     }
     loudness.setNext(path);
     if (upcoming == path) return;
@@ -1031,7 +1037,7 @@ void Playback::setEvenLoudness(bool enabled) { loudness.setEnabled(enabled); }
 void Playback::openEpisode(int index) { openEpisode(index, {}); }
 void Playback::openEpisode(int index, const std::function<void()> &opened) {
     if (index >= 0 && index < episodes.size() && index != episode)
-        openAt(QFileInfo(file).dir().filePath(episodes.at(index)), -1, opened);
+        openAt(QFileInfo(media.listed).dir().filePath(episodes.at(index)), -1, opened);
 }
 void Playback::stepEpisode(int direction) {
     if (!loaded || (direction != -1 && direction != 1)) return;
@@ -1498,7 +1504,7 @@ void Playback::releaseFrame() {
     paused = hold;
     emit changed();
 }
-void Playback::resetMedia(const QString &opening) {
+void Playback::resetMedia(const MediaFile &opening) {
     left = wayBack(true);
     save(true);
     restoreDecoder();
@@ -1507,8 +1513,8 @@ void Playback::resetMedia(const QString &opening) {
     resumeAfterSeek = false;
     resumeTimeout.stop();
     holding = false;
-    emit mediaChanging(opening);
-    loudness.leaving(opening);
+    emit mediaChanging(opening.listed);
+    loudness.leaving(opening.path);
     findingNext = noBlend = stepping = advanceAfterScan = false;
     // The next file loads without the fade. A minute timer stopping this file has nothing left to stop.
     sleepFade.reset();
@@ -1554,6 +1560,7 @@ void Playback::resetMedia(const QString &opening) {
     requestedStart = -1;
     episode = previousIndex = nextIndex = -1;
     episodes.clear();
+    once.clear();
     upcoming.clear();
     emit tracksChanged();
     emit folderChanged();
@@ -1584,7 +1591,7 @@ void Playback::closeFile() {
 }
 void Playback::open(const QString &path) { openAt(path, -1); }
 void Playback::lookUp(const QString &path, double seconds) {
-    if (loaded && samePath(file, path)) {
+    if (loaded && isOpen(path)) {
         // Whatever else was chosen and still waits for its drive doesn't count any more.
         choosing.drop();
         finishOpening();
@@ -1602,7 +1609,7 @@ void Playback::goBack() {
     if (!lookUpFrom) return;
     const auto from = *lookUpFrom;
     if (from.file.isEmpty()) return showHistory();
-    if (!loaded || file != from.file) return openAt(from.file, from.position);
+    if (!loaded || media.listed != from.file) return openAt(from.file, from.position);
     setLookUp({});
     // It's still saved from before the look-up.
     seek(from.position);
@@ -1618,7 +1625,7 @@ void Playback::stay() {
 Playback::LookUp Playback::wayBack(bool leaving) {
     settledPosition();
     // The same place that is saved. A file that is still opening goes back to where it opens.
-    auto from = lookUpFrom.value_or(LookUp{file, loaded ? placeToSave(leaving) : openingPlace()});
+    auto from = lookUpFrom.value_or(LookUp{media.listed, loaded ? placeToSave(leaving) : openingPlace()});
     if (from.position < 0) from.position = record.position;
     from.watched = 0;
     return from;
@@ -1631,7 +1638,7 @@ void Playback::setLookUp(std::optional<LookUp> value) {
 QVariantMap Playback::lookedFrom() const {
     if (!lookUpFrom) return {};
     if (lookUpFrom->file.isEmpty()) return {{"history", true}};
-    return {{"path", lookUpFrom->file}, {"file", QFileInfo(lookUpFrom->file).fileName()}, {"position", lookUpFrom->position}, {"here", lookUpFrom->file == file}};
+    return {{"path", lookUpFrom->file}, {"file", QFileInfo(lookUpFrom->file).fileName()}, {"position", lookUpFrom->position}, {"here", lookUpFrom->file == media.listed}};
 }
 bool Playback::starving() {
     if (opening() || (!loaded && !file.isEmpty())) return true;
@@ -1663,7 +1670,7 @@ void Playback::find(const QString &path, const std::function<void(const MediaFil
     });
 }
 void Playback::openFound(const MediaFile &found, double seconds, const std::function<void()> &opened) {
-    resetMedia(found.path);
+    resetMedia(found);
     useFirstDeck();
     requestedStart = std::isfinite(seconds) ? seconds : -1;
     beginFile(found);
@@ -1703,7 +1710,7 @@ void Playback::beginFile(const MediaFile &found) {
     texturesTimeout.stop();
     media = found;
     file = media.path;
-    title = QFileInfo(file).fileName();
+    title = QFileInfo(media.listed).fileName();
     // Leaving the file before has saved its place, and this can be the same one.
     record = store.latest(media.record);
     scanFolder();
@@ -1824,8 +1831,8 @@ void Playback::fileLoaded(std::optional<double> blendStart) {
     emit mediaReady();
     loudness.started();
     updateUpcoming();
-    if (lookUpFrom) history.enter(file);
-    else enterHistory();
+    history.enter(media.listed);
+    if (!lookUpFrom) enterHistory();
     setPaused(false);
     paused = false;
     silentFrom = position;
@@ -1987,7 +1994,7 @@ void Playback::endReached(bool early) {
 }
 void Playback::respondToNext(bool playNext, bool remember) {
     if (!completed || nextFile.isEmpty()) return;
-    const auto path = QFileInfo(file).dir().filePath(nextFile);
+    const auto path = QFileInfo(media.listed).dir().filePath(nextFile);
     clearCompletion();
     if (remember) setPolicy(!hasVideo, playNext ? "always" : "history");
     if (playNext) open(path);
@@ -2191,7 +2198,7 @@ void Playback::startBlend() {
     reach(duration);
     sleep.finishFile();
     // Panels clean up through handle(), so change players after this.
-    resetMedia(incoming.file.path);
+    resetMedia(incoming.file);
     outgoing = std::exchange(active, incoming.deck);
     blendEnd = incoming.start + incoming.length + .1;
     blend = Blend{incoming.ending - incoming.length, incoming.start, incoming.length, incoming.linear};

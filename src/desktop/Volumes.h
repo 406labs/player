@@ -3,6 +3,14 @@
 #include <QString>
 #include <QVariantMap>
 
+// A video can be a link to a file somewhere else. What is saved about it goes by the file, and the episodes around it are
+// those in the folder with the link. Both look at the file, so they can wait for its drive.
+
+// The file behind a link, or the same path if it isn't one.
+QString behindLink(const QString &path);
+// Where the file is listed: its real folder, and the name it has there, which can be a link. Empty if nothing is there.
+QString listedPath(const QString &path);
+
 // The drive or share holding a History folder. Player remembers where it was
 // mounted, its name and its identifier, never what is on it.
 struct Volume {

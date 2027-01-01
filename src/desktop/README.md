@@ -126,7 +126,7 @@ On macOS, the key also works after you quit Player: it opens Player and continue
 
 On Windows and Linux, Player can’t receive the key while it’s closed. After you open it again, the key may still belong to another app.
 
-Open a local file, drop it into the window, or pass its path on the command line. Right-click the video for navigation, settings, shortcut help and history. The Episodes sidebar lists readable media in the current folder in numeric order, skips subfolders and shows saved progress. Drop a subtitle file onto an open video or use the captions menu.
+Open a local file, drop it into the window, or pass its path on the command line. Right-click the video for navigation, settings, shortcut help and history. The Episodes sidebar lists readable media in the current folder in numeric order, skips subfolders and shows saved progress. An episode can be a link to a file in another folder. It shares that file’s progress, and the list stays in the folder with the link. Drop a subtitle file onto an open video or use the captions menu.
 
 | Action | Shortcut |
 | --- | --- |

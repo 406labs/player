@@ -61,6 +61,17 @@ int main(int argc, char **argv) {
         CHECK(LocalTranslation::issue(path("Harbor 1.mkv"), beside("Harbor 1.srt")).isEmpty());
         // Another video's subtitles have this one's name in theirs.
         CHECK(beside("Harbor 10.es.srt").isEmpty() && VideoTracks::beside(path("Harbor 10.mkv")) == QStringList{path("Harbor 10.es.srt")});
+        // A link has those of the file it leads to, named after that file, and its own. Windows makes a shortcut here instead.
+        const auto linked = QFileInfo(dir.path()).canonicalFilePath() + "/Shelf/Buoy.mkv";
+        CHECK(QDir(dir.path()).mkdir("Shelf") && writeFile(QFileInfo(linked).path() + "/Buoy.fr.srt", srt));
+        if (QFile::link(path("Harbor 1.mkv"), linked) && QFileInfo(linked).isSymbolicLink()) {
+            auto usual = found;
+            found = {};
+            found.addOutside(linked, {});
+            CHECK(found.subtitles.size() == 6 && found.subtitles.last().toMap()["external"] == QFileInfo(linked).path() + "/Buoy.fr.srt");
+            CHECK(beside("Harbor 1.signs.es.srt")["title"] == "signs" && beside("Harbor 1.signs.es.srt")["lang"] == "es");
+            found = usual;
+        }
         // Choices made while watching.
         record.audioKey = "embedded:1:aac:Named differently";
         record.externalSubtitles = {path("Lighthouse.es.srt"), path("Gone.srt")};
