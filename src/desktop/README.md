@@ -80,6 +80,8 @@ See [release qualification](BETA.md#packaging-updates) for packaging. The defaul
 
 The build fetches pinned [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and [llama.cpp](https://github.com/ggml-org/llama.cpp) source archives and checks their SHA-256 digests. For an offline build, supply `-DFETCHCONTENT_SOURCE_DIR_WHISPERCPP=/absolute/path/to/whisper.cpp` and `-DFETCHCONTENT_SOURCE_DIR_LLAMACPP=/absolute/path/to/llama.cpp` with the revisions in [Whisper.cmake](Whisper.cmake) and [translation/CMakeLists.txt](translation/CMakeLists.txt). The two helpers build separately because the engines use different versions of ggml. The build downloads no model weights.
 
+On x86-64 Linux and Windows both helpers also build their GPU code for Vulkan, which needs the Vulkan headers and loader, SPIRV-Headers and `glslc` from Shaderc. On Ubuntu that's `libvulkan-dev spirv-headers glslc`, and in MSYS2 `vulkan-headers vulkan-loader spirv-headers shaderc`. llama.cpp also downloads and builds its own pinned Shaderc. To build without the GPU code, pass `-DPLAYER_GGML_VULKAN=OFF`.
+
 On Linux and Windows the translation helper uses OpenSSL 3 or newer when its development files are available, to speed up SHA-256 verification of large models. Other builds use Qt for the same check.
 
 From the repository root, with CMake, a C++17 compiler, Qt 6.4+ Quick, Network, Concurrent, OpenGL and Widgets development files, libchromaprint, libmpv (mpv 0.38 or later), and both ffmpeg and ffprobe (FFmpeg 7.0 or later) on PATH, run
@@ -350,7 +352,7 @@ Creating subtitles is heavy work that runs entirely on your computer. How long i
 - **Transcribing and then translating** takes longer and needs a second model. The two run one after the other, so their memory use doesn’t add up.
 - **Translating subtitles you already have** skips the audio.
 
-Macs can use the graphics processor. On Windows and Linux, Player uses only the main processor, which is slower. On Intel and AMD processors it uses the fastest instructions the processor has, such as AVX2 or AVX-512, and still runs on older ones. On an Intel Core Ultra 9 185H, that made the speech model’s main step about seven times faster than code that runs on any processor. `player-whisper --version` and `player-translate --version` list the instructions in use.
+Player uses the graphics processor when it can: Metal on Macs, and Vulkan on Windows and Linux PCs with Intel or AMD processors, when the graphics driver supports it. It prefers a graphics card to the graphics built into the processor. If the graphics processor can't do the job, runs out of memory or stops responding, Player does the job again on the main processor, which is slower, and uses only the main processor until it restarts. `player-whisper --version` and `player-translate --version` name the graphics processor they would use. On the main processor, on Intel and AMD processors Player uses the fastest instructions the processor has, such as AVX2 or AVX-512, and still runs on older ones. On an Intel Core Ultra 9 185H, that made the speech model’s main step about seven times faster than code that runs on any processor. `player-whisper --version` and `player-translate --version` list the instructions in use.
 
 As a guide, these are results from one fast Mac, an M4 Pro with 24 GB of memory. Expect other computers to differ a lot.
 

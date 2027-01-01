@@ -68,7 +68,8 @@ jobs:
             ca-certificates curl git zstd cmake build-essential qt6-declarative-dev libqt6opengl6-dev \
             libmpv-dev libchromaprint-dev libssl-dev libavformat-dev libavcodec-dev libswscale-dev libswresample-dev \
             qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
-            qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript
+            qml6-module-qtquick-templates qml6-module-qtquick-window qml6-module-qtqml-workerscript \
+            libvulkan-dev glslc spirv-headers
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

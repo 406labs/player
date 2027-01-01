@@ -11,6 +11,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <cstdio>
+#include <cstdlib>
 
 #define CHECK(test) do { if (!(test)) { qCritical("Failure at %d: %s", __LINE__, #test); return 1; } } while (0)
 
@@ -35,8 +36,19 @@ int simulate() {
     const bool smoke = qEnvironmentVariable("PLAYER_QT_TRANSLATION_TEST") == "fixture";
     const auto digest = smoke && model == "fixture" ? job["digest"].toString().toLatin1()
         : QCryptographicHash::hash(model, QCryptographicHash::Sha256).toHex();
-    std::puts(R"({"event":"ready","backend":"cpu","family":"index"})");
     const auto mode = qgetenv("PLAYER_TEST_TRANSLATE");
+    // Fails on the GPU and works on the processor. The file lists where each try ran.
+    if (mode == "gpu") {
+        QFile tries(qEnvironmentVariable("PLAYER_TEST_TRANSLATE_TRIES"));
+        CHECK(tries.open(QFile::Append) && tries.write(job["cpu"].toBool() ? "cpu " : "gpu ") == 4);
+        tries.close();
+        if (!job["cpu"].toBool()) {
+            std::printf("{\"event\":\"ready\",\"backend\":\"%s\",\"family\":\"index\"}\n", WhisperProtocol::gpu);
+            std::fflush(stdout);
+            std::_Exit(1);
+        }
+    }
+    std::puts(R"({"event":"ready","backend":"cpu","family":"index"})");
     if (job["action"] == "translate") {
         CHECK(!job.contains("audio") && !job.contains("media") && !job["tuning"].toObject().isEmpty() && job["to"] == "Spanish");
         const auto path = job["source"].toString();
@@ -100,7 +112,7 @@ int main(int argc, char **argv) {
     QProcess version;
     version.start(app.arguments().value(1), QStringList{"--version"});
     CHECK(version.waitForFinished() && version.exitCode() == 0);
-    static const QRegularExpression named(R"(^Player Translate .+ \(CPU: ([A-Z0-9_ ]+)\)$)");
+    static const QRegularExpression named(R"(^Player Translate .+ \(CPU: ([A-Z0-9_ ]+)(; GPU: .+)?\)$)");
     const auto features = named.match(QString::fromUtf8(version.readAllStandardOutput()).trimmed());
     CHECK(features.hasMatch());
 #ifdef PLAYER_GGML_VARIANTS
@@ -312,6 +324,15 @@ int main(int argc, char **argv) {
     // Not a single line is there.
     CHECK(spoken("es", {{950, 1050, "en"}}, scenes).isEmpty() && knowing.error().contains("already in Spanish"));
     CHECK(spoken("es", {}, scenes).isEmpty() && !knowing.error().isEmpty());
+#ifdef PLAYER_GGML_VULKAN
+    // A job that fails on the GPU runs once more on the processor, and the jobs after it start there.
+    qputenv("PLAYER_TEST_TRANSLATE", "gpu");
+    const auto tries = temp.filePath("tries");
+    qputenv("PLAYER_TEST_TRANSLATE_TRIES", tries.toUtf8());
+    CHECK(run(english, "eng", "en") == "English 8" && knowing.error().isEmpty() && count == 1 && readFile(tries) == "gpu cpu ");
+    CHECK(run(english, "eng", "en") == "English 8" && knowing.error().isEmpty() && readFile(tries) == "gpu cpu cpu ");
+    qputenv("PLAYER_TEST_TRANSLATE", "normal");
+#endif
     models.remove("index");
     CHECK(models.resolve("index").path.isEmpty() && readFile(modelFile) == "fixture");
     return 0;

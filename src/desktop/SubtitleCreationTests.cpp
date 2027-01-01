@@ -3,6 +3,7 @@
 #include "SubtitleCreation.h"
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QProcess>
 #include <QSettings>
@@ -303,6 +304,30 @@ int main(int argc, char **argv) {
     qputenv("PLAYER_TEST_CREATE", "fail-translate");
     creation.start();
     CHECK(until(idle) && creation.error().contains("Japanese subtitles were kept") && !created && texts.size() == 1);
+#ifdef PLAYER_GGML_VULKAN
+    // The time a failed GPU attempt took doesn't count, even when it was slow to show progress, but the time
+    // on the CPU does.
+    fresh("jpn");
+    texts = {text("eng", true)};
+    refresh();
+    creation.setSource("text-0");
+    CHECK(!creation.transcribes() && creation.translates());
+    const auto gate = dir.filePath("translate-gate");
+    qputenv("PLAYER_TEST_TRANSLATE_GATE", QFile::encodeName(gate));
+    qputenv("PLAYER_TEST_CREATE", "gpu-translate");
+    bool retried = false;
+    const auto retry = QObject::connect(&translation, &LocalTranslation::retried, &app, [&] { retried = true; });
+    creation.start();
+    CHECK(until([&] { return retried; }));
+    QElapsedTimer onCpu;
+    onCpu.start();
+    CHECK(until([&] { return onCpu.elapsed() > 600; }));
+    CHECK(creation.worked() > .4 && creation.worked() < onCpu.elapsed() / 1000. + .5);
+    CHECK(writeFile(gate, ""));
+    CHECK(until(idle) && creation.error().isEmpty() && created == 1);
+    QObject::disconnect(retry);
+    qunsetenv("PLAYER_TEST_TRANSLATE_GATE");
+#endif
     fresh("jpn");
     qputenv("PLAYER_TEST_CREATE", "wait");
     creation.start();

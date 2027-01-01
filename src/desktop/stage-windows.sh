@@ -27,6 +27,11 @@ if [[ -d $(dirname "$exe")/whisper-cpu ]]; then
     done
     cp -R "$(dirname "$exe")/whisper-cpu" "$(dirname "$exe")/translate-cpu" "$dir/"
     mapfile -t -O "${#engines[@]}" engines < <(cd "$dir" && printf '%s\n' whisper-cpu/*.dll translate-cpu/*.dll)
+    # The GPU code, used when the graphics driver supports Vulkan.
+    if [[ -d $(dirname "$exe")/whisper-gpu ]]; then
+        cp -R "$(dirname "$exe")/whisper-gpu" "$(dirname "$exe")/translate-gpu" "$dir/"
+        mapfile -t -O "${#engines[@]}" engines < <(cd "$dir" && printf '%s\n' whisper-gpu/*.dll translate-gpu/*.dll)
+    fi
 fi
 cp "$here/VERSION.txt" "$dir/Player.version"
 if [[ -f "$(dirname "$exe")/libchromaprint.dll" ]]; then
@@ -80,8 +85,23 @@ if [[ -n ${PLAYER_QT_WINDOWS_CERT_SHA1:-} ]]; then
         MSYS2_ARG_CONV_EXCL='*' signtool.exe verify /pa "$path"
     done
 fi
-PATH="/c/Windows/System32:/c/Windows" "$dir/player-whisper.exe" --version | grep -F "(CPU: "
-PATH="/c/Windows/System32:/c/Windows" "$dir/player-translate.exe" --version | grep -F "(CPU: "
+# The GPU code and playback load the Vulkan loader beside Player. A copy in System32 would hide
+# one missing from the package, so CI moves that copy away before these checks.
+if [[ -f /c/Windows/System32/vulkan-1.dll ]]; then echo "System32 has vulkan-1.dll"; else echo "System32 has no vulkan-1.dll"; fi
+if [[ -d $dir/whisper-gpu ]]; then
+    for engine in whisper translate; do
+        imports=$("$bin/llvm-objdump.exe" -p "$dir/$engine-gpu/ggml-vulkan.dll")
+        grep -qi 'DLL Name: vulkan-1\.dll' <<<"$imports" || { echo "$engine-gpu/ggml-vulkan.dll doesn't import vulkan-1.dll" >&2; exit 1; }
+    done
+    test -f "$dir/vulkan-1.dll" || { echo "vulkan-1.dll isn't beside Player" >&2; exit 1; }
+fi
+for helper in player-whisper player-translate; do
+    version=$(PATH="/c/Windows/System32:/c/Windows" "$dir/$helper.exe" --version 2>&1)
+    echo "$version"
+    grep -qF "(CPU: " <<<"$version"
+    # The GPU code may find no device, but it must load.
+    if grep -E 'failed to load .*-gpu' <<<"$version"; then exit 1; fi
+done
 cat > "$out/test-player" <<'RUN'
 #!/usr/bin/bash
 cd "$(dirname "$0")"

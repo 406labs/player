@@ -127,7 +127,8 @@ public:
     double overall() const;
     QString timeLeft() const;
     // The seconds this job has worked, or the last one did, without downloads.
-    double worked() const { return ran.isValid() ? ran.elapsed() / 1000. : 0; }
+    // Without attempts that failed on the GPU and ran again on the processor.
+    double worked() const { return ran.isValid() ? std::max(0., ran.elapsed() / 1000. - wasted) : 0; }
     // Seconds as "About 5 min left". Nothing for a negative number.
     static QString timeText(double seconds);
     // Languages by name, for a list to choose from.
@@ -182,6 +183,8 @@ private:
     double since = -1;
     // Since the job had something to show for it.
     QElapsedTimer ran;
+    double wasted = 0;
+    void forget(double seconds);
     QVariantMap track(const QString &key) const;
     void learn(const QString &key, const QString &language);
     void relabel();

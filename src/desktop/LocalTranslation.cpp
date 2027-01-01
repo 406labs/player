@@ -238,6 +238,10 @@ void LocalTranslation::translate(const QByteArray &source) {
         return;
     }
     input.close();
+    run(input.fileName());
+}
+
+void LocalTranslation::run(const QString &input) {
     message = tr("Loading translation model…");
     const auto &model = *models.find(job->modelId);
     process = new WhisperProcess(this);
@@ -246,7 +250,14 @@ void LocalTranslation::translate(const QByteArray &source) {
             message = tr("Translating to %1…").arg(TranscriptionLanguage::name(job->to));
         emit changed();
     });
-    connect(process, &WhisperProcess::complete, this, [this, family = model.family](const QString &reason) {
+    connect(process, &WhisperProcess::complete, this, [this, input, family = model.family](const QString &reason) {
+        if (process->retryOnCpu(reason)) {
+            emit retried(process->seconds());
+            std::exchange(process, nullptr)->deleteLater();
+            QFile::remove(job->stage->filePath("result.json"));
+            run(input);
+            return;
+        }
         if (!reason.isEmpty()) stop(helperError(reason));
         else if (process->events.family != family || process->events.digest != job->model.sha) stop(helperError("changed"));
         else finish();
@@ -256,7 +267,7 @@ void LocalTranslation::translate(const QByteArray &source) {
     process->run(helper, {{"action", "translate"}, {"model", job->model.path}, {"family", model.family},
                           {"digest", QString::fromLatin1(job->model.sha)}, {"bytes", model.bytes},
                           {"tuning", model.tuning}, {"from", from},
-                          {"to", TranscriptionLanguage::name(job->to)}, {"source", input.fileName()},
+                          {"to", TranscriptionLanguage::name(job->to)}, {"source", input},
                           {"destination", job->stage->filePath("result.json")}});
     emit changed();
 }

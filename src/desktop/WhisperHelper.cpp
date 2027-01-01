@@ -16,6 +16,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <random>
 #include <utility>
 #include <vector>
@@ -128,10 +129,14 @@ Speech speechIn(whisper_vad_context *detector, const std::vector<float> &audio, 
     return whisper_vad_segments_n_segments(found.get()) ? Speech::Present : Speech::Absent;
 }
 
-TranscriptionLanguage::Decision detect(whisper_context *context, const std::vector<float> &audio) {
+// Nothing when the engine itself failed, which isn't the same as an unclear language.
+std::optional<TranscriptionLanguage::Decision> detect(whisper_context *context, const std::vector<float> &audio,
+                                                      const char *&failure) {
     using namespace TranscriptionLanguage;
     State state(whisper_init_state(context), whisper_free_state);
+    failure = "backend";
     if (!state) return {};
+    failure = "decode";
     QList<Sample> votes;
     std::vector<float> scores(whisper_lang_max_id() + 1);
     for (int second : positions(int(audio.size() / WHISPER_SAMPLE_RATE))) {
@@ -367,7 +372,10 @@ int transcribe(whisper_context *context, QByteArray language, const QJsonObject 
     if (std::none_of(audio.begin(), audio.end(), [](float x) { return std::abs(x) > .0001f; }))
         return fail("silence");
     if (language == "auto") {
-        const auto decision = detect(context, audio);
+        const char *failure = nullptr;
+        const auto heard = detect(context, audio, failure);
+        if (!heard) return fail(failure);
+        const auto &decision = *heard;
         if (!decision.certain) {
             send({{"event", "error"}, {"reason", "language"}, {"likely", decision.likely}});
             return 1;
@@ -473,19 +481,26 @@ int run(const QJsonObject &job) {
     params.flash_attn = false;
     params.dtw_token_timestamps = !probe;
     params.dtw_aheads_preset = model->alignment;
-    params.use_gpu = false;
-#ifdef Q_OS_MACOS
-    params.use_gpu = !probe && !job["cpu"].toBool() &&
-        (ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU) || ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU));
-#endif
+    // Checking a model doesn't need the GPU, and finding one takes a moment.
+    const auto gpu = probe || job["cpu"].toBool() ? nullptr : CpuBackend::gpu("whisper");
+    params.use_gpu = gpu;
+    params.gpu_device = gpu ? CpuBackend::gpuIndex(gpu) : 0;
     auto loader = file.loader();
     Context ctx(whisper_init_with_params_no_state(&loader, params), whisper_free);
+    bool fallback = false;
     if (!ctx && !file.incomplete && params.use_gpu && file.seek(0)) {
         params.use_gpu = false;
         ctx.reset(whisper_init_with_params_no_state(&loader, params));
+        fallback = true;
     }
     if (!ctx || file.incomplete || !whisper_is_multilingual(ctx.get())) return fail("model");
-    send({{"event", "ready"}, {"family", model->family}, {"backend", params.use_gpu ? "metal" : "cpu"}});
+    QJsonObject ready{{"event", "ready"}, {"family", model->family}, {"backend", params.use_gpu ? WhisperProtocol::gpu : "cpu"}};
+#ifdef PLAYER_GGML_VULKAN
+    if (fallback) ready["fallback"] = true;
+#else
+    (void)fallback;
+#endif
+    send(ready);
     if (!probe) return transcribe(ctx.get(), language, job);
     send({{"event", "done"}, {"digest", QString::fromLatin1(digest)}});
     return 0;
@@ -500,7 +515,8 @@ int main(int argc, char **argv) {
         return version ? 1 : fail("missing");
     }
     if (version) {
-        std::printf("Player Whisper %s (CPU: %s)\n", whisper_version(), CpuBackend::features().c_str());
+        std::printf("Player Whisper %s (CPU: %s%s)\n", whisper_version(), CpuBackend::features().c_str(),
+                    CpuBackend::gpuName("whisper").c_str());
         return 0;
     }
     whisper_log_set([](ggml_log_level, const char *, void *) {}, nullptr);

@@ -75,6 +75,10 @@ include(Translation.cmake)
 include(Cld2.cmake)
 add_library(transcription-models STATIC TranscriptionModels.cpp ModelCatalog.cpp WhisperProcess.h ProcessPriority.cpp)
 target_link_libraries(transcription-models PUBLIC Qt6::Network media-process job-folder)
+# The helpers in this build may use the GPU through Vulkan, and Player retries what fails there.
+if(PLAYER_GGML_VULKAN)
+    target_compile_definitions(transcription-models PUBLIC PLAYER_GGML_VULKAN)
+endif()
 set_source_files_properties(ModelCatalog.cpp PROPERTIES COMPILE_DEFINITIONS "PLAYER_QT_VERSION=\"${PLAYER_QT_VERSION}\"")
 add_library(local-transcription STATIC LocalTranscription.cpp LocalTranslation.cpp TranslationCues.cpp SubtitleCreation.cpp SubtitleQueue.cpp SubtitleBatch.cpp
     SubtitleTurn.h SubtitleWork.h VideoTracks.cpp SystemMemory.cpp)
@@ -446,6 +450,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         install(FILES ${engine_libraries} DESTINATION lib/player/engines)
         install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/whisper-cpu" "${CMAKE_CURRENT_BINARY_DIR}/translate-cpu"
             DESTINATION lib/player/engines)
+        if(PLAYER_GGML_VULKAN)
+            # Without the Vulkan loader the GPU libraries don't load and the CPU does the work.
+            install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/whisper-gpu" "${CMAKE_CURRENT_BINARY_DIR}/translate-gpu"
+                DESTINATION lib/player/engines)
+        endif()
         # The translation helper is copied as a plain file, so swap its build paths, Qt's among
         # them, for the package's own.
         install(CODE [=[file(RPATH_SET FILE "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin/player-translate"

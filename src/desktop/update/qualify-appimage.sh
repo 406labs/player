@@ -37,9 +37,19 @@ test -s "$work/squashfs-root/usr/share/doc/player/NotoSansCJK-LICENSE.txt"
 test -s "$work/squashfs-root/usr/share/player/NotoSansCJK-Regular.ttc"
 # The system's libwayland-client and libstdc++ stand in for bundled copies, so check every
 # function the AppImage calls, not just every library.
-missing=$(find "$work/squashfs-root" -type f \( -name '*.so*' -o -perm -u+x \) -exec ldd -r {} + 2>/dev/null |
-    grep -E 'not found|undefined symbol' | sort -u || true)
+missing=$(find "$work/squashfs-root" -type f \( -name '*.so*' -o -perm -u+x \) -not -path '*/engines/*-gpu/*' \
+    -exec ldd -r {} + 2>/dev/null | grep -E 'not found|undefined symbol' | sort -u || true)
+# The GPU code uses the system's Vulkan loader, which comes with the graphics drivers. Where it's
+# missing, the GPU code doesn't load and the processor does the work, so only Vulkan may be missing.
+missing+=$(find "$work/squashfs-root" -type f -path '*/engines/*-gpu/*' -exec ldd -r {} + 2>/dev/null |
+    grep -E 'not found|undefined symbol' |
+    grep -vE '^[[:space:]]*libvulkan\.so\.1 => not found|^undefined symbol: vk[A-Za-z0-9_]+[[:space:]]' | sort -u || true)
 [[ -z $missing ]] || { echo "Libraries or functions missing on this system:" >&2; echo "$missing" >&2; exit 1; }
+# Nor may the image bring its own loader, which wouldn't know this system's drivers.
+if find "$work/squashfs-root" -name 'libvulkan.so*' | grep .; then echo "The AppImage brings a Vulkan loader" >&2; exit 1; fi
+loaders=$(find "$work/squashfs-root" -type f -path '*/engines/*-gpu/*' -exec ldd {} + 2>/dev/null | grep -F 'libvulkan.so.1 =>' | sort -u || true)
+echo "Vulkan loader: ${loaders:-none}"
+if grep -F "$work/squashfs-root" <<<"$loaders"; then exit 1; fi
 
 # The smoke test counts bright subtitle pixels, and thinner default fonts fall short.
 mkdir "$work/fonts"
