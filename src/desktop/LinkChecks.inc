@@ -80,7 +80,8 @@
                 {"the question at the end", [&] {
                     player.setVideoPolicy("ask");
                     const auto back = qScopeGuard([&] { player.setVideoPolicy("never"); });
-                    for (const auto &[number, next] : {std::pair(2, 3), {3, 5}, {4, 5}}) {
+                    for (int number : {2, 3, 4}) {
+                        const int next = number == 2 ? 3 : 5;
                         if (!opens(number, 11) || !until("the next episode is offered", [&] { return player.nextFile == names[next - 1]; })) return false;
                         player.respondToNext(true, false);
                         if (!until("and plays", [&] { return playing(next); })) return false;
