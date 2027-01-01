@@ -13,6 +13,18 @@
 class WhisperProcess final : public MediaProcess {
     Q_OBJECT
 public:
+#ifndef Q_OS_MACOS
+    // How long a waiting thread of an engine stays awake before it sleeps: the same everywhere, roughly 10 to 40 µs.
+    // Shorter is slower on an idle computer, longer is slower while other programs are busy.
+#ifdef Q_OS_WIN
+    static constexpr auto openMpWait = "20us";
+#elif defined(Q_PROCESSOR_X86)
+    // GCC's OpenMP counts rounds instead of time. On x86 every round has a pause, elsewhere it has none.
+    static constexpr auto openMpWait = "1000";
+#else
+    static constexpr auto openMpWait = "30000";
+#endif
+#endif
     explicit WhisperProcess(QObject *parent) : MediaProcess(parent) {
         setStandardErrorFile(MediaProcess::nullDevice());
 #ifndef Q_OS_MACOS
@@ -23,11 +35,11 @@ public:
         // OpenMP reads them when the helper starts, so Player sets them, and only for the helper.
         auto environment = QProcessEnvironment::systemEnvironment();
 #ifdef Q_OS_WIN
-        environment.insert("KMP_BLOCKTIME", "200us");
+        environment.insert("KMP_BLOCKTIME", openMpWait);
         // Or it offers its processor to other programs a thousand times first, and waits for each of them.
         environment.insert("KMP_USE_YIELD", "0");
 #else
-        environment.insert("GOMP_SPINCOUNT", "1000");
+        environment.insert("GOMP_SPINCOUNT", openMpWait);
 #endif
         setProcessEnvironment(environment);
 #endif

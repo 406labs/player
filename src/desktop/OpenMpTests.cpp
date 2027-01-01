@@ -53,9 +53,9 @@ int main(int argc, char **argv) {
         return false;
     };
 #ifdef Q_OS_WIN
-    CHECK(has("KMP_BLOCKTIME='200us") && has("KMP_USE_YIELD='0'"));
+    CHECK(has(QString("KMP_BLOCKTIME='%1").arg(WhisperProcess::openMpWait)) && has("KMP_USE_YIELD='0'"));
 #else
-    CHECK(has("GOMP_SPINCOUNT = '1000'"));
+    CHECK(has(QString("GOMP_SPINCOUNT = '%1'").arg(WhisperProcess::openMpWait)));
 #endif
     // The program itself keeps what it had.
     CHECK(qgetenv("GOMP_SPINCOUNT") == "infinite" && qgetenv("KMP_BLOCKTIME") == "infinite");
