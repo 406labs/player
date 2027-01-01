@@ -193,14 +193,14 @@ QString ClipFormat::publish(QTemporaryDir &stage, const std::function<bool()> &w
     for (const QString &file : files)
         if (QFileInfo(made.filePath(file)).size() <= 0) return {};
     // What the clip was made from doesn't belong in it. Those files are hidden, and a clip's own never are.
-    auto sources = made.entryList({".*"}, QDir::Files | QDir::Hidden | QDir::System);
+    const auto sources = made.entryList({".*"}, QDir::Files | QDir::Hidden | QDir::System);
     QDir parent = QFileInfo(stage.path()).dir();
     for (int i = 1; i <= 10000; ++i) {
         const QString path = parent.filePath(i == 1 ? name : name + QString(" (%1)").arg(i));
         if (QFileInfo::exists(path)) continue;
         const auto outcome = FinishedFiles::persist([&] {
-            for (; !sources.isEmpty(); sources.removeFirst())
-                if (const auto gone = FinishedFiles::remove(made.filePath(sources.first())); gone != Outcome::Done) return gone;
+            for (const QString &file : sources)
+                if (const auto gone = FinishedFiles::remove(made.filePath(file)); gone != Outcome::Done) return gone;
             return FinishedFiles::renameFolder(stage.path(), path);
         }, wanted);
         if (outcome == Outcome::Done) {
