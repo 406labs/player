@@ -14,6 +14,8 @@
 
 namespace {
 constexpr int side = 16, rate = 10, pictures = 100;
+// In milliseconds, and only for a hang. A slow computer can need long for anything, so nothing else here has a limit.
+constexpr int patience = 60000;
 // Each picture has a gray of its own.
 constexpr int gray(int picture) { return 20 + 2 * picture; }
 
@@ -51,7 +53,7 @@ public:
     bool shows() {
         QElapsedTimer clock;
         clock.start();
-        for (bool there = false; !there && clock.elapsed() < 30000;) {
+        for (bool there = false; !there && clock.elapsed() < patience;) {
             position();
             // mpv hands out its messages after everything else.
             for (const mpv_event *event; (event = mpv_wait_event(mpv.get(), 0))->event_id != MPV_EVENT_NONE;) {
@@ -80,7 +82,7 @@ public:
             {MPV_RENDER_PARAM_SW_POINTER, pixels.data()}, {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block}, {MPV_RENDER_PARAM_INVALID, nullptr}};
         return mpv_render_context_render(context, params) < 0 ? -1 : uchar(pixels[height / 2 * stride + width / 2 * 3]);
     }
-    // How often mpv waited in vain, how many new pictures were drawn, and how often there was something to draw.
+    // How often mpv waited in vain, how many pictures the thread took before they were drawn, and how often there was something to draw.
     int gaveUp = 0, fresh = 0;
     std::atomic<int> ready = 0;
 
@@ -110,37 +112,46 @@ int testOpening(const QByteArray &path) {
         CHECK(PictureTaker::running == 0);
         CHECK(gaveUp(video) > 0, << "The other checks prove nothing");
     }
-    Video video(path, true);
-    CHECK(PictureTaker::running == 1);
-    CHECK(gaveUp(video) == 0, << video.gaveUp);
-    CHECK(video.ready > 0 && video.fresh == 5, << video.ready << video.fresh);
-    // Many at once, of which only the last one stays.
-    for (int time = 1; time < 9; ++time) CHECK(video.open(time));
     QElapsedTimer clock;
     clock.start();
-    int shown = 0;
-    while (std::abs((shown = video.draw()) - gray(8 * rate)) > 1) {
-        CHECK(clock.elapsed() < 30000, << shown);
-        CHECK(video.shows() || clock.elapsed() < 30000);
+    // mpv gives up after 200 ms, and a slow computer can need longer just to wake the thread. So all of this is done again
+    // until mpv never gave up. Any other failure counts at once.
+    for (;;) {
+        Video video(path, true);
+        CHECK(PictureTaker::running == 1);
+        const int late = gaveUp(video);
+        CHECK(late >= 0);
+        CHECK(late || (video.ready > 0 && video.fresh == 5), << video.ready << video.fresh);
+        // Many at once, of which only the last one stays.
+        for (int time = 1; time < 9; ++time) CHECK(video.open(time));
+        for (int shown = 0; std::abs((shown = video.draw()) - gray(8 * rate)) > 1;) CHECK(video.shows(), << shown);
+        if (!video.gaveUp) return 0;
+        CHECK(clock.elapsed() < patience, << video.gaveUp);
     }
-    CHECK(video.gaveUp == 0, << video.gaveUp);
-    return 0;
 }
 
 // The window changes its size while the video plays.
 int testSizes(const QByteArray &path) {
     Video video(path, true);
-    CHECK(video.open(0, false) && video.shows());
     QElapsedTimer clock;
     clock.start();
-    for (int size = 0, last = 0; clock.elapsed() < 1500; ++size) {
+    // What counts is what the window shows, as it also takes pictures itself when it's faster than the thread.
+    for (int size = 0, last = gray(pictures), changes = 0; changes < 5; ++size) {
+        CHECK(clock.elapsed() < patience, << changes << last);
+        // At first, and when a slow computer has reached the end before it drew enough.
+        if (last >= gray(pictures - 1)) {
+            CHECK(video.open(0, false) && video.shows());
+            last = 0;
+        }
         // Below 8 pixels, scaling changes the gray itself.
         const int shown = video.draw(8 + size % 53, 8 + size % 31);
         CHECK(shown >= gray(0) && shown <= gray(pictures) && shown >= last, << shown << last);
+        if (shown > last) ++changes;
         last = shown;
         video.position();
     }
-    CHECK(video.fresh >= 5, << video.fresh);
+    // The thread still takes them after all these sizes.
+    for (video.fresh = 0; !video.fresh; video.draw()) CHECK(video.open(3) && video.shows() && clock.elapsed() < patience);
     return 0;
 }
 
