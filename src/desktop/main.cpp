@@ -27,6 +27,7 @@
 #include "AudioWaveform.h"
 #include "SubtitleSync.h"
 #include "Smoke.h"
+#include "SmokeHelpers.h"
 #include "VideoSurface.h"
 #include "UiWatchdog.h"
 #include "Updates.h"
@@ -920,10 +921,12 @@ int main(int argc, char **argv) {
         Quitting::limit(code);
         return code;
     };
-    if (offscreen) return quit(runSmoke(context, surface, *control, *window, *ui, player, args.value("capture"), soakSeconds, benchmark));
+    if (offscreen) return quit(neverSilent([&] {
+        return runSmoke(context, surface, *control, *window, *ui, player, args.value("capture"), soakSeconds, benchmark);
+    }));
     shell.showWindow();
     if (args.isSet("settings")) QMetaObject::invokeMethod(ui, "openSettings");
-    if (presentationTest) return quit(runPresentationSmoke(*window, *ui, player));
+    if (presentationTest) return quit(neverSilent([&] { return runPresentationSmoke(*window, *ui, player); }));
     return quit(app.exec());
 }
 #include "main.moc"

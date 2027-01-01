@@ -310,11 +310,11 @@
             if (!reading("the key waits for a drive that doesn't answer") ||
                 !forgotten("the key is forgotten when the drive takes too long")) return false;
             DesktopMedia::patience = 30000;
-            if (!QDir().rename(drive, base + "/unplugged")) return false;
+            if (!until("the drive is unplugged once more", [&] { return QDir().rename(drive, base + "/unplugged"); })) return false;
             mounted(false);
             if (!reading("the key waits for a drive that is away") || !forgotten("the key is forgotten when the drive is away") ||
                 !until("the system isn't offered the key without the drive", idle)) return false;
-            if (!QDir().rename(base + "/unplugged", drive)) return false;
+            if (!until("the drive returns once more", [&] { return QDir().rename(base + "/unplugged", drive); })) return false;
             mounted(true);
             history.refresh();
             if (!until("the last video is there again", [&] { return state.resumable && state.path == first; }) ||

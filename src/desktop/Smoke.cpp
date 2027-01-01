@@ -1,4 +1,5 @@
 #include "Smoke.h"
+#include "SmokeHelpers.h"
 #include "DesktopMedia.h"
 #include "DriveStream.h"
 #include "DesktopMenus.h"
@@ -70,7 +71,6 @@
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
 #include <QQuickItem>
-#include <QSaveFile>
 #include <QScopeGuard>
 #include <QScreen>
 #include <QSemaphore>
